@@ -1,0 +1,1233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Trip Docs Checker</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --ink:#1a1e23; --muted:#5b6570; --line:#dde2e8; --soft:#eef1f5;
+  --accent:#2452c2; --accent-ink:#ffffff;
+  --ok:#17723a; --okbg:#e2f3e7; --warn:#7f5200; --warnbg:#fff1d2; --bad:#b0261b; --badbg:#fde6e3;
+  --shadow:0 1px 2px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.04);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#121417; --panel:#1b1f24; --ink:#e8ebee; --muted:#9aa4ae; --line:#2e353d; --soft:#232930;
+    --accent:#7aa2ff; --accent-ink:#0d1320;
+    --ok:#7fd69b; --okbg:#173022; --warn:#f3c56b; --warnbg:#3a2d10; --bad:#ff9a8f; --badbg:#3d1916;
+    --shadow:none; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121417; --panel:#1b1f24; --ink:#e8ebee; --muted:#9aa4ae; --line:#2e353d; --soft:#232930;
+  --accent:#7aa2ff; --accent-ink:#0d1320;
+  --ok:#7fd69b; --okbg:#173022; --warn:#f3c56b; --warnbg:#3a2d10; --bad:#ff9a8f; --badbg:#3d1916;
+  --shadow:none; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--accent)}
+header.top{background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header.top h1{font-size:17px;margin:0 12px 0 0;white-space:nowrap}
+header.top .grow{flex:1}
+.privacy{font-size:12.5px;color:var(--muted)}
+nav.tabs{display:flex;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
+nav.tabs button{border:0;background:transparent;color:var(--muted);padding:7px 12px;border-radius:8px;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer}
+nav.tabs button[aria-current="page"]{background:var(--soft);color:var(--ink)}
+nav.tabs .count{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--warnbg);color:var(--warn);font-size:12px}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:var(--shadow)}
+.panel h2{font-size:16px;margin:0 0 10px}
+.panel h3{font-size:14.5px;margin:16px 0 8px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row.spread{justify-content:space-between}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;min-height:36px}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.danger{color:var(--bad)}
+button.link{border:0;background:none;color:var(--accent);padding:0;min-height:0;text-decoration:underline}
+button:disabled{opacity:.5;cursor:default}
+input[type=text],input[type=number],input:not([type]),select,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-height:36px;max-width:100%}
+textarea{width:100%;min-height:220px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+label.f > input,label.f > select{color:var(--ink)}
+.chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px 16px;text-align:center;background:var(--soft)}
+.drop.over{border-color:var(--accent)}
+.drop strong{display:block;font-size:16px;margin-bottom:4px}
+.files{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.file{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.file .name{font-weight:600;word-break:break-word}
+.bar{height:6px;background:var(--soft);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar > i{display:block;height:100%;background:var(--accent);width:0}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.warn{background:var(--warnbg);color:var(--warn)} .pill.bad{background:var(--badbg);color:var(--bad)} .pill.na{background:var(--soft);color:var(--muted)}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px}
+table.grid{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px}
+table.grid th,table.grid td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:center;white-space:nowrap}
+table.grid th{background:var(--soft);font-size:12.5px;position:sticky;top:0;z-index:1;white-space:normal;min-width:84px;vertical-align:bottom}
+table.grid th:first-child,table.grid td:first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:2;min-width:160px}
+table.grid th:first-child{background:var(--soft);z-index:3}
+table.grid tr:last-child td{border-bottom:0}
+td.cell{cursor:pointer;font-weight:700}
+td.cell.ok{background:var(--okbg);color:var(--ok)} td.cell.warn{background:var(--warnbg);color:var(--warn)} td.cell.bad{background:var(--badbg);color:var(--bad)}
+td.cell .note{font-size:10px;vertical-align:super}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--muted);margin:8px 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:12.5px;color:var(--muted)} .stat .v{font-size:20px;font-weight:700}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.pcard{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:7px;background:var(--panel)}
+.pcard.confirmed{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.pcard.ignored{opacity:.6}
+.pcard .thumb{padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--soft);height:170px;display:flex;align-items:center;justify-content:center;width:100%}
+.pcard .thumb img{max-width:100%;max-height:170px;display:block}
+.pcard .meta{font-size:12px;color:var(--muted);word-break:break-word}
+.pcard select,.pcard input{width:100%}
+.why{font-size:12px;color:var(--warn)}
+.pcard.confirmed .why{color:var(--ok)}
+.miss{border-top:1px solid var(--line);padding:10px 0}
+.miss:first-child{border-top:0}
+.miss .who{font-weight:600}
+.forms-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.forms-table td,.forms-table th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.forms-table input[type=text]{width:100%}
+.unm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.unm:first-of-type{border-top:0}
+.unm .nm{font-weight:600;min-width:170px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:0;max-width:min(760px,calc(100vw - 24px));width:100%}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .dh{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);gap:8px}
+dialog .dh h2{font-size:16px;margin:0}
+dialog .db{padding:14px 16px;max-height:72vh;overflow:auto}
+dialog .df{padding:12px 16px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.zoom img{max-width:100%;display:block;margin:0 auto}
+pre.ocr{white-space:pre-wrap;font-size:12px;background:var(--soft);padding:8px;border-radius:8px;max-height:200px;overflow:auto}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100vw - 32px);z-index:50}
+#toast.show{opacity:1}
+.notice{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.notice.info{background:var(--soft);color:var(--ink)}
+.welcome{max-width:640px;margin:40px auto}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+@media (max-width:520px){main{padding:12px}.panel{padding:12px}header.top h1{font-size:16px}}
+#printArea{display:none}
+@media print{
+  body{background:#fff;color:#000;font-size:11pt}
+  body > *:not(#printArea){display:none !important}
+  #printArea{display:block}
+  #printArea h1{font-size:16pt;margin:0 0 4pt}
+  #printArea h2{font-size:13pt;margin:14pt 0 6pt}
+  #printArea table{border-collapse:collapse;width:100%;font-size:9.5pt}
+  #printArea th,#printArea td{border:1px solid #999;padding:3pt 4pt;text-align:center}
+  #printArea th:first-child,#printArea td:first-child{text-align:left}
+  #printArea tr{break-inside:avoid}
+  #printArea .pm{margin:0 0 6pt;break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Trip Docs Checker</h1>
+  <div class="row" id="tripPicker"></div>
+  <div class="grow"></div>
+  <div class="privacy">🔒 Everything stays in this browser on this device. Nothing is uploaded.</div>
+</header>
+<nav class="tabs" id="tabs"></nav>
+<main id="view"></main>
+<div id="printArea"></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+'use strict';
+/* ============================================================
+   Trip Docs Checker — runs entirely in the browser.
+   Data is kept in this browser's localStorage. PDFs are read
+   locally with pdf.js; optional OCR uses tesseract.js locally.
+   ============================================================ */
+
+const KEY = 'tripdocs:v1';
+const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+
+/* ---------- small helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rid = () => Math.random().toString(36).slice(2, 10);
+const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/['’‘`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const natSort = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+// Split files like "Report 41-60.pdf", "Report 60-75.pdf" sort by their page range.
+const rangeStart = n => { const m = String(n).match(/(\d+)\s*-\s*\d+\s*(?:\.pdf)?$/i); return m ? +m[1] : null; };
+const fileSort = (a, b) => { const x = rangeStart(a.name), y = rangeStart(b.name); return x != null && y != null && x !== y ? x - y : natSort(a.name, b.name); };
+const today = () => new Date().toISOString().slice(0, 10);
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms); }
+function lev(a, b) { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, i) => i); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+function download(name, text, type = 'text/plain') { const b = new Blob([text], { type }); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+async function copyText(text) { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Copied'); } catch (e2) { toast('Copy failed: select and copy by hand'); } ta.remove(); } }
+
+/* ---------- pdf.js worker (works on GitHub Pages and from a local file) ---------- */
+(function setupPdf() {
+  if (!window.pdfjsLib) return;
+  try {
+    const blob = new Blob([`importScripts(${JSON.stringify(PDFJS_WORKER)});`], { type: 'application/javascript' });
+    pdfjsLib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(blob));
+  } catch (e) { pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; }
+})();
+
+/* ---------- storage ---------- */
+let storageOK = true;
+let S = null;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { storageOK = false; }
+try { localStorage.setItem(KEY + ':t', '1'); localStorage.removeItem(KEY + ':t'); } catch (e) { storageOK = false; }
+if (!S || !Array.isArray(S.trips)) S = { v: 1, trips: [], active: null, tab: 'overview' };
+function save() {
+  if (!storageOK) return;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { toast('Could not save in this browser (' + e.name + '). Download a backup.', 5000); }
+}
+const trip = () => S.trips.find(t => t.id === S.active) || null;
+
+/* ---------- form rules ---------- */
+const TYPES = {
+  report: 'Turned in on the report = complete',
+  any: 'On any loaded report = complete',
+  photo: 'Photo must be confirmed in Review',
+  signatures: 'Needs parent signatures',
+  manual: 'I check it by hand'
+};
+const TEMPLATE = [
+  { name: 'On the System?', type: 'any', col: 'C' },
+  { name: 'Medical Card/Insurance', type: 'photo', col: 'D', insurance: true },
+  { name: 'Minor Consent Form', type: 'signatures', col: 'E', required: 2 },
+  { name: 'Commitment for a Safe Trip', type: 'report', col: 'F' },
+  { name: 'Acknowledgement of Cancellation', type: 'report', col: 'G' },
+  { name: 'Release and Hold Harmless', type: 'signatures', col: 'H', required: 2 }
+];
+function newTrip(name, template, copyFrom) {
+  const src = copyFrom ? S.trips.find(t => t.id === copyFrom) : null;
+  const forms = src ? src.forms.map(f => ({ ...f, id: rid(), titles: [...(f.titles || [])] }))
+    : template === 'blank' ? [] : TEMPLATE.map(f => ({ id: rid(), required: 2, insurance: false, titles: [], ...f }));
+  const t = {
+    id: rid(), name: name || 'New trip', created: Date.now(),
+    roster: [], forms,
+    sheet: src ? { ...src.sheet } : { tab: 'Chapperone', nameCol: 'B', firstRow: 3, allCol: 'I', syncTab: 'Student Info', syncNameCol: 'J', syncCol: 'K', syncFirstRow: 2, mode: 'check' },
+    reports: {}, pages: {}, sd: {}, ignored: {}
+  };
+  S.trips.push(t); S.active = t.id; S.tab = 'setup'; save(); return t;
+}
+
+/* ---------- session (in memory only; PDFs are never stored) ---------- */
+const SES = { files: [], reviewForm: '', reviewFile: '', reviewShow: 'todo', missForm: '', missReview: true, ocrBusy: false, ocrCancel: false, autoOcr: { running: false, stop: false, done: 0, total: 0, failed: false } };
+
+/* ---------- name matching ---------- */
+const STOP = new Set('insurance card cards health medical front back blue florida member members group plan dental vision copy photo photos img image scan pdf png jpg jpeg heic the and of for with new old id my his her'.split(' '));
+function buildIndex(t) {
+  const map = new Map();         // normalized name/alias -> student id
+  const byFL = new Map();        // "first|last" -> [ids]
+  for (const s of t.roster) {
+    const n = norm(s.name); if (!n) continue;
+    map.set(n, s.id);
+    for (const a of s.aliases || []) { const na = norm(a); if (na) map.set(na, s.id); }
+    const tk = n.split(' '); const k = tk[0] + '|' + tk[tk.length - 1];
+    byFL.set(k, [...(byFL.get(k) || []), s.id]);
+  }
+  const resolve = raw => {
+    const n = norm(raw); if (!n || t.ignored[n]) return null;
+    if (map.has(n)) return map.get(n);
+    const tk = n.split(' ');
+    if (tk.length >= 2) { const c = byFL.get(tk[0] + '|' + tk[tk.length - 1]); if (c && c.length === 1) return c[0]; }
+    return null;
+  };
+  return { map, resolve };
+}
+function suggest(t, raw) {
+  const n = norm(raw), tk = n.split(' '); let best = null, bs = 99;
+  for (const s of t.roster) {
+    const sn = norm(s.name), st = sn.split(' ');
+    let d = lev(n, sn);
+    if (st[st.length - 1] === tk[tk.length - 1]) d = Math.min(d, lev(st[0], tk[0]) + 0.5);
+    if (d < bs) { bs = d; best = s; }
+  }
+  return bs <= 2.5 ? best : null;
+}
+
+/* ---------- context: everything computed from saved data ---------- */
+function buildCtx(t) {
+  const idx = buildIndex(t);
+  const rep = {}, parents = {}, onAny = new Set(), unmatched = new Map();
+  for (const f of t.forms) {
+    rep[f.id] = {};
+    const r = t.reports[f.id]; if (!r) continue;
+    for (const [n, e] of Object.entries(r.entries || {})) {
+      const sid = idx.resolve(e.name);
+      if (!sid) { if (!t.ignored[n]) { const u = unmatched.get(n) || { name: e.name, forms: new Set(), parents: [] }; u.forms.add(f.name); u.parents.push(...(e.parents || [])); unmatched.set(n, u); } continue; }
+      onAny.add(sid);
+      const cur = rep[f.id][sid] || { status: null, completed: [], parents: [], date: '' };
+      if (e.status === 'turned_in' || !cur.status) cur.status = e.status;
+      cur.completed.push(...(e.completed || []));
+      cur.parents.push(...(e.parents || []));
+      rep[f.id][sid] = cur;
+      const pl = parents[sid] || (parents[sid] = []);
+      for (const p of e.parents || []) if (!pl.some(x => norm(x.name) === norm(p.name) || (p.email && x.email === p.email))) pl.push(p);
+    }
+  }
+  const pages = {};
+  for (const [h, d] of Object.entries(t.pages)) {
+    if (!d.formId || !d.studentId) continue;
+    const pf = pages[d.formId] || (pages[d.formId] = {});
+    (pf[d.studentId] || (pf[d.studentId] = [])).push({ ...d, hash: h });
+  }
+  return { idx, rep, parents, onAny, unmatched, pages };
+}
+function sdGet(t, fid, sid, create) {
+  const a = t.sd[fid] || (create ? (t.sd[fid] = {}) : null); if (!a) return null;
+  return a[sid] || (create ? (a[sid] = {}) : null);
+}
+function status(t, ctx, f, sid) {
+  const sd = sdGet(t, f.id, sid, false) || {};
+  const R = (s, why) => ({ s, why });
+  if (sd.override === 'complete') return R('ok', 'Marked complete by you');
+  if (sd.override === 'missing') return R('bad', 'Marked not complete by you');
+  const rep = ctx.rep[f.id]?.[sid];
+  const loaded = !!t.reports[f.id];
+  const dateOf = r => r && r.completed && r.completed[0] ? ' (' + r.completed[0].date.replace(/ \d{1,2}:\d\d.*$/, '') + ')' : '';
+  switch (f.type) {
+    case 'report':
+      if (rep?.status === 'turned_in') return R('ok', 'Turned in' + dateOf(rep));
+      if (rep) return R('bad', 'Assigned, not turned in');
+      return R('bad', loaded ? 'Not on the report' : 'No report loaded yet');
+    case 'any':
+      return ctx.onAny.has(sid) ? R('ok', 'Appears on Chapperone reports') : R('bad', 'Not on any loaded report');
+    case 'manual':
+      return R('bad', 'Not checked yet');
+    case 'photo': {
+      const pg = ctx.pages[f.id]?.[sid] || [];
+      const good = pg.filter(p => p.confirmed && (p.kind === 'front' || p.kind === 'document'));
+      if (good.length) return R('ok', good.length + ' page' + (good.length > 1 ? 's' : '') + ' confirmed');
+      const todo = pg.filter(p => !p.confirmed && p.kind !== 'ignore' && p.kind !== 'back');
+      if (todo.length) return R('warn', todo.length + ' page' + (todo.length > 1 ? 's' : '') + ' to confirm in Review');
+      if (pg.some(p => p.kind === 'back')) return R('warn', 'Only the back of the card was found; front needed');
+      if (rep?.status === 'turned_in') return R('warn', 'Turned in, but photos not reviewed yet');
+      if (rep) return R('bad', 'Assigned, not turned in');
+      return R('bad', loaded ? 'Nothing uploaded' : 'No photos loaded yet');
+    }
+    case 'signatures': {
+      const need = +f.required || 2;
+      const me = norm(t.roster.find(s => s.id === sid)?.name);
+      const signers = new Set();
+      for (const c of rep?.completed || []) { const n = norm(c.name); if (n && n !== me) signers.add(n); }
+      for (const [k, v] of Object.entries(sd.sigs || {})) if (v) signers.add(k);
+      const n = signers.size;
+      if (n >= need) return R('ok', n + ' of ' + need + ' signatures');
+      if (n > 0) return R('warn', n + ' of ' + need + ' signatures');
+      const pg = (ctx.pages[f.id]?.[sid] || []).filter(p => p.kind !== 'ignore');
+      if (pg.length) return R('warn', 'Pages to check for signatures');
+      if (rep?.status === 'turned_in') return R('warn', 'Turned in; signatures not confirmed');
+      if (rep) return R('bad', 'Assigned, not turned in');
+      return R('bad', loaded ? 'Not turned in' : 'No report loaded yet');
+    }
+  }
+  return R('bad', '');
+}
+const SYM = { ok: '✓', warn: '?', bad: '✗' };
+const LBL = { ok: 'Complete', warn: 'Needs review', bad: 'Missing' };
+
+/* ---------- report parsing (Chapperone task reports) ---------- */
+function linesFromText(tc) { let s = ''; for (const it of tc.items) s += (it.str || '') + (it.hasEOL ? '\n' : ''); return s.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean); }
+const REPORT_MARK = /(Combined task details|Task status details|^Status\s*-\s*.+:\s*\d+|^Due Date:|Beyond the classroom|Task Report:)/mi;
+function parseReport(lines) {
+  let title = '', due = '';
+  const entries = new Map(); const order = []; const statusOrder = [];
+  const get = name => { const n = norm(name); if (!entries.has(n)) entries.set(n, { name: name.trim(), status: null, statusLabel: '', parents: [], completed: [] }); return entries.get(n); };
+  const parentOf = l => { const m = l.match(/^(.*?)\s*\(([^()]*@[^()]*)\)\s*$/); return m ? { name: m[1].trim(), email: m[2].trim() } : null; };
+  const addParent = (e, p) => { if (p && !e.parents.some(x => x.email === p.email)) e.parents.push(p); };
+  let mode = null, st = null, cur = null, sub = null, expect = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^Due Date:/i.test(l)) { due = l.replace(/^Due Date:\s*/i, ''); if (!title && i > 0) title = lines[i - 1].replace(/^.*?(Report|ort):\s*/i, '').trim(); continue; }
+    const tr = l.match(/Task Report:\s*(.+)$/i); if (tr) { title = tr[1].trim(); continue; }
+    if (/^Task status details:?$/i.test(l)) { mode = 'status'; continue; }
+    const sm = l.match(/^Status\s*-\s*(.+?)\s*:\s*\d+\s*$/i);
+    if (sm) { mode = 'status'; st = sm[1].trim(); cur = null; continue; }
+    if (/^Combined task details:?$/i.test(l)) { mode = 'detail'; expect = true; cur = null; sub = null; continue; }
+    if (mode === 'status') {
+      const b = l.match(/^[•·•\-–]\s*(.+)$/);
+      if (b) { if (cur) addParent(cur, parentOf(b[1])); continue; }
+      if (/:\s*$/.test(l)) {
+        cur = get(l.replace(/\s*:\s*$/, ''));
+        cur.statusLabel = st || '';
+        cur.status = /turned\s*in|complete|done|submitted/i.test(st || '') ? 'turned_in' : 'assigned';
+        statusOrder.push(norm(cur.name));
+      }
+      continue;
+    }
+    if (mode === 'detail') {
+      if (expect) { cur = get(l); expect = false; sub = null; order.push(norm(cur.name)); continue; }
+      if (!cur) continue;
+      if (/^with parents:?$/i.test(l)) { sub = 'parents'; continue; }
+      if (/^completed by:?$/i.test(l)) { sub = 'completed'; continue; }
+      if (sub === 'parents') { addParent(cur, parentOf(l)); continue; }
+      if (sub === 'completed') {
+        const m = l.match(/^(.*?)\s+on\s+([A-Z][a-z]+\.? \d{1,2},? \d{4}.*)$/);
+        if (m) { cur.completed.push({ name: m[1].trim(), date: m[2].trim() }); cur.status = 'turned_in'; if (!cur.statusLabel) cur.statusLabel = 'Turned In'; }
+      }
+    }
+  }
+  const turned = statusOrder.filter(n => entries.get(n)?.status === 'turned_in');
+  return { title, due, entries: [...entries.values()], order: order.length ? order : turned };
+}
+function matchForm(t, title, fileName) {
+  const tryOne = s => {
+    const n = norm(s); if (!n) return null;
+    for (const f of t.forms) if ((f.titles || []).some(x => norm(x) === n)) return f.id;
+    const st = new Set(n.split(' ').filter(w => w.length > 2 && !['the', 'and', 'for', 'form', 'report', 'chapperone', 'chaperone', 'upload', 'photos'].includes(w)));
+    let best = null, bs = 0;
+    for (const f of t.forms) {
+      const ft = norm(f.name).split(' ').filter(w => w.length > 2 && !['the', 'and', 'for', 'form'].includes(w));
+      if (!ft.length) continue;
+      const hit = ft.filter(w => st.has(w)).length / ft.length;
+      if (hit > bs) { bs = hit; best = f.id; }
+    }
+    return bs >= 0.6 ? best : null;
+  };
+  return tryOne(title) || tryOne(String(fileName || '').replace(/\.pdf$/i, '').replace(/\d+\s*-\s*\d+\s*$/, ''));
+}
+function applyReport(t, file) {
+  const p = file.parsed; if (!p || !file.formId || !p.entries.length) return;
+  const r = t.reports[file.formId] || (t.reports[file.formId] = { entries: {}, order: [] });
+  for (const e of p.entries) {
+    const n = norm(e.name), old = r.entries[n];
+    if (old && old.status === 'turned_in' && e.status !== 'turned_in') continue; // never downgrade
+    r.entries[n] = { ...e, completed: e.completed.length ? e.completed : (old?.completed || []) };
+  }
+  if (p.order.length) r.order = p.order;
+  r.fileName = file.name; r.title = p.title; r.loadedAt = Date.now();
+  const f = t.forms.find(x => x.id === file.formId);
+  if (f && p.title && !(f.titles || []).some(x => norm(x) === norm(p.title))) (f.titles = f.titles || []).push(p.title);
+  file.applied = true;
+  save();
+}
+
+/* ---------- photo-page guessing ---------- */
+const CAPTION_RE = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|bmp|pdf)\s*$/i;
+function nameIndex(t, ctx) {
+  const phrases = [];   // {p, sid, why}
+  const tok = new Map(); // token -> Set(sid)
+  const first = new Map();
+  const addTok = (w, sid) => { if (w.length < 3 || STOP.has(w)) return; (tok.get(w) || tok.set(w, new Set()).get(w)).add(sid); };
+  for (const s of t.roster) {
+    const names = [s.name, ...(s.aliases || [])];
+    for (const f of t.forms) for (const e of Object.values(t.reports[f.id]?.entries || {})) if (ctx.idx.resolve(e.name) === s.id) names.push(e.name);
+    for (const nm of names) { const n = norm(nm); if (!n) continue; phrases.push({ p: n, sid: s.id, why: 'student name found' }); const tk = n.split(' '); tk.slice(1).forEach(w => addTok(w, s.id)); const fw = tk[0]; if (fw.length >= 4) (first.get(fw) || first.set(fw, new Set()).get(fw)).add(s.id); }
+    for (const p of ctx.parents[s.id] || []) { const n = norm(p.name); if (!n) continue; phrases.push({ p: n, sid: s.id, why: 'parent name found (' + p.name + ')' }); n.split(' ').slice(1).forEach(w => addTok(w, s.id)); }
+  }
+  phrases.sort((a, b) => b.p.length - a.p.length);
+  return { phrases, tok, first };
+}
+// Order of evidence: a full student/parent name anywhere > a name in the parent's file name > a lone last name on the card.
+function matchText(ni, text, caption) {
+  const n = ' ' + norm(text) + ' ';
+  const cap = ' ' + norm(caption) + ' ';
+  const phrase = s => { for (const ph of ni.phrases) if (s.includes(' ' + ph.p + ' ')) return ph; return null; };
+  const lastName = s => { const hits = new Map(); for (const w of new Set(s.trim().split(' '))) { const x = ni.tok.get(w); if (x && x.size === 1) hits.set([...x][0], w); } return hits.size === 1 ? [...hits][0] : null; };
+  let ph = cap.trim() && phrase(cap); if (ph) return { sid: ph.sid, why: ph.why + ' in file name' };
+  ph = n.trim() && phrase(n); if (ph) return { sid: ph.sid, why: ph.why + ' on card' };
+  if (cap.trim()) {
+    const l = lastName(cap); if (l) return { sid: l[0], why: 'last name "' + l[1] + '" in file name' };
+    const hits = new Set(); for (const w of cap.trim().split(' ')) { const x = ni.first.get(w); if (x && x.size === 1) hits.add([...x][0]); }
+    if (hits.size === 1) return { sid: [...hits][0], why: 'first name in file name' };
+  }
+  if (n.trim()) { const l = lastName(n); if (l) return { sid: l[0], why: 'last name "' + l[1] + '" on card' }; }
+  return null;
+}
+function guessKind(f, text, caption, nameFound) {
+  if (f.type !== 'photo' || !f.insurance) return 'document';
+  const c = norm(caption);
+  if (/\bback\b/.test(c)) return 'back';
+  if (/\bfront\b/.test(c)) return 'front';
+  if (nameFound) return 'front';               // a name on the card means it is the front
+  const n = norm(text);
+  if (n.length > 25) {
+    const back = (n.match(/possession of this card|send claims|submit claims|claims to|notice to|providers|pharmacists?|pharmacies|customer service|mental health|p ?o box|admission notification|outside of|tty|precertification|pre notification|eligibility/g) || []).length;
+    const front = (n.match(/member id|member number|subscriber id|id number|id no|group number|group no|grp|rx ?bin|rxbin|pcn|rx ?grp|deductible|copay|effective|dependents|issuer|plan code/g) || []).length;
+    if (back >= 2 && back > front) return 'back';
+  }
+  return 'front';
+}
+function guessAll() {
+  const t = trip(); if (!t) return;
+  const ctx = buildCtx(t); const ni = nameIndex(t, ctx);
+  const groups = {};
+  for (const fl of SES.files) if (fl.formId && fl.pages.some(p => p.photo)) (groups[fl.formId] || (groups[fl.formId] = [])).push(fl);
+  for (const [fid, files] of Object.entries(groups)) {
+    const f = t.forms.find(x => x.id === fid); if (!f) continue;
+    files.sort(fileSort);
+    // Student order: this form's report, otherwise another report (Chapperone lists students in the same order), otherwise the roster.
+    const orderOf = id => { const r = t.reports[id]; let o = (r?.order || []).map(n => ctx.idx.resolve(r.entries[n]?.name || n)).filter(Boolean); return o.filter((s, i) => o.indexOf(s) === i); };
+    let order = orderOf(fid);
+    if (!order.length) for (const of of t.forms) { const o = orderOf(of.id); if (o.length > order.length) order = o; }
+    if (!order.length) order = t.roster.map(s => s.id);
+    const seen = new Set();
+    let prev = null, ptr = -1, prevCap, prevBase = null, pos = 0;
+    for (const fl of files) for (const pg of fl.pages) {
+      if (!pg.photo || !pg.hash) continue;
+      if (seen.has(pg.hash)) { pg.dup = true; continue; } // same page in two overlapping files
+      seen.add(pg.hash); pg.dup = false;
+      const cap = pg.caption || '';
+      const base = cap ? cap.replace(/\s*\d*\s*\.[a-z0-9]{2,5}\s*$/i, '').trim().toLowerCase() : null;
+      const newGroup = prevCap === undefined ? true : (cap ? (prevCap === null || base !== prevBase) : prevCap !== null);
+      pos = newGroup ? 0 : pos + 1;
+      const d = t.pages[pg.hash];
+      if (d && d.confirmed) {
+        if (d.kind !== 'ignore' && d.studentId) { prev = d.studentId; const i = order.indexOf(prev); if (i >= 0) ptr = i; }
+      } else {
+        const m = matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap);
+        let sid = null, why = '';
+        if (m) { sid = m.sid; why = m.why; const i = order.indexOf(sid); if (i >= 0) ptr = i; }
+        else if (newGroup || !prev) { ptr = Math.min(ptr + 1, order.length - 1); sid = order[ptr] || null; why = sid ? 'guess: next student in report order' : ''; }
+        else { sid = prev; why = 'guess: same upload as previous page'; }
+        const cardText = (pg.text || '') + '\n' + (d?.ocr || '');
+        const kind = d?.kindSet ? d.kind : pg.blank ? 'ignore' : guessKind(f, cardText, cap, !!matchText(ni, cardText, '')); // only a name printed on the card means front
+        t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind, confirmed: false, file: fl.name, page: pg.num, caption: cap };
+        if (f.insurance && sid && kind === 'front' && norm(cardText).length > 25) fillInsurance(t, fid, sid, cardText);
+        prev = sid;
+      }
+      prevCap = cap || null; prevBase = base;
+    }
+  }
+  save();
+}
+
+/* ---------- insurance text extraction ---------- */
+const CARRIERS = [['Florida Blue', /florida ?blue|blueoptions/i], ['Anthem', /anthem/i], ['Blue Cross Blue Shield', /blue ?cross|bcbs|blue ?shield/i], ['Aetna', /aetna/i], ['UnitedHealthcare', /united ?health|\buhc\b|optum/i], ['UMR', /\bumr\b/i], ['Cigna', /cigna/i], ['Humana', /humana/i], ['Ambetter', /ambetter/i], ['Oscar', /\boscar\b/i], ['Kaiser Permanente', /kaiser/i], ['Tricare', /tricare/i], ['Medicaid', /medicaid/i], ['Sunshine Health', /sunshine health/i], ['Simply Healthcare', /simply healthcare/i], ['AvMed', /avmed/i], ['Meritain', /meritain/i], ['Boon-Chapman', /boon.?chapman/i], ['Medi-Share', /medi.?share/i], ['OneShare Health', /oneshare/i], ['Samaritan Ministries', /samaritan/i], ['CHM / Christian Healthcare Ministries', /christian healthcare/i], ['Allegiance', /allegiance/i], ['Molina', /molina/i], ['Wellcare', /wellcare/i]];
+function extractInsurance(text) {
+  const out = { carrier: '', memberId: '' };
+  if (!text) return out;
+  for (const [n, re] of CARRIERS) if (re.test(text)) { out.carrier = n; break; }
+  const T = text.replace(/[|]/g, ' ');
+  let m = T.match(/(?:member|subscriber|identification|ident)\s*(?:id|#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9\- ]{4,20}\d)/i)
+    || T.match(/\bID\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-]{4,20})/);
+  if (m && /\d/.test(m[1])) out.memberId = m[1].replace(/\s+/g, '').trim();
+  if (!out.memberId) { m = T.match(/\b([A-Z]{2,4}[A-Z0-9]?\d{6,12})\b/); if (m) out.memberId = m[1]; }
+  return out;
+}
+
+/* ---------- reading PDFs ---------- */
+async function addFiles(list) {
+  const t = trip(); if (!t) { toast('Create a trip first'); return; }
+  if (!window.pdfjsLib) { toast('The PDF reader did not load. Check your internet connection and reload.', 5000); return; }
+  const arr = [...list].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)).sort(fileSort);
+  if (!arr.length) { toast('Please choose PDF files'); return; }
+  for (const f of arr) SES.files.push({ id: rid(), name: f.name, size: f.size, src: f, status: 'waiting', progress: 0, pages: [], parsed: null, formId: '', applied: false });
+  render();
+  for (const fl of SES.files.filter(x => x.status === 'waiting')) await readFile(fl);
+}
+async function readFile(fl) {
+  const t = trip();
+  fl.status = 'reading'; renderFilesOnly();
+  try {
+    const buf = await fl.src.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+    fl.pdf = pdf; fl.numPages = pdf.numPages;
+    const reportLines = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const vp = page.getViewport({ scale: 1 });
+      const lines = linesFromText(await page.getTextContent());
+      const text = lines.join('\n');
+      if (REPORT_MARK.test(text)) reportLines.push(...lines);
+      else {
+        let caption = '', rest = lines;
+        if (lines.length && CAPTION_RE.test(lines[0]) && lines[0].length < 140) { caption = lines[0]; rest = lines.slice(1); }
+        fl.pages.push({ num: p, photo: true, caption, text: rest.join('\n').slice(0, 3000), w: vp.width, h: vp.height });
+      }
+      page.cleanup();
+      fl.progress = p / pdf.numPages * 0.3; if (p % 5 === 0) renderFilesOnly();
+    }
+    fl.parsed = reportLines.length ? parseReport(reportLines) : null;
+    fl.title = fl.parsed?.title || '';
+    fl.formId = matchForm(t, fl.title, fl.name) || '';
+    if (fl.formId) applyReport(t, fl);
+    fl.status = 'thumbs'; renderFilesOnly();
+    const photos = fl.pages.filter(p => p.photo);
+    for (let i = 0; i < photos.length; i++) {
+      await makeThumb(fl, photos[i]);
+      fl.progress = 0.3 + 0.7 * (i + 1) / photos.length;
+      if (i % 3 === 0) renderFilesOnly();
+    }
+    fl.status = 'ready';
+    if (fl.formId) guessAll();
+    setTimeout(autoRead, 0);
+  } catch (e) {
+    console.error(e); fl.status = 'error'; fl.error = e.message || String(e);
+  }
+  render();
+}
+async function makeThumb(fl, pg) {
+  const page = await fl.pdf.getPage(pg.num);
+  const vp1 = page.getViewport({ scale: 1 });
+  const scale = Math.min(300 / vp1.width, 300 / vp1.height, 2);
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  page.cleanup();
+  const s = document.createElement('canvas'); s.width = 8; s.height = 8;
+  const sx = s.getContext('2d'); sx.drawImage(c, 0, 0, 8, 8);
+  const px = sx.getImageData(0, 0, 8, 8).data; let fp = '';
+  for (let i = 0; i < px.length; i += 4) fp += ((px[i] * 3 + px[i + 1] * 6 + px[i + 2]) / 10 >> 5).toString(8);
+  { // blank page = almost no dark pixels below the file-name caption
+    const im = ctx.getImageData(0, 0, c.width, c.height).data; let dark = 0, tot = 0; const y0 = Math.floor(c.height * 0.05);
+    for (let y = y0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; tot++; if (im[i] + im[i + 1] + im[i + 2] < 450) dark++; }
+    pg.blank = tot > 0 && dark / tot < 0.002 && !norm(pg.text);
+  }
+  pg.hash = Math.round(pg.w) + 'x' + Math.round(pg.h) + '|' + norm(pg.caption + ' ' + pg.text).slice(0, 80) + '|' + fp;
+  pg.thumb = await new Promise(r => c.toBlob(b => r(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', .7)), 'image/jpeg', 0.72));
+}
+async function renderLarge(fl, num, width = 1500, maxH = 2200) {
+  const page = await fl.pdf.getPage(num);
+  const vp1 = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: Math.min(width / vp1.width, maxH / vp1.height, 4) });
+  const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+  const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: cx, viewport: vp }).promise; page.cleanup();
+  return c;
+}
+function findPage(hash) { for (const fl of SES.files) for (const p of fl.pages) if (p.hash === hash) return { fl, pg: p }; return null; }
+
+/* ---------- OCR (optional, local) ---------- */
+let tessWorker = null;
+async function getTess() {
+  if (tessWorker) return tessWorker;
+  if (!window.Tesseract) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = TESSERACT_URL; s.onload = res; s.onerror = () => rej(new Error('Could not load the text reader')); document.head.appendChild(s); });
+  tessWorker = await Tesseract.createWorker('eng');
+  return tessWorker;
+}
+// Crop to the photo (pages with a file-name caption have lots of white space), then read it.
+// If the text looks garbled, try the photo turned sideways and keep the clearest reading.
+function cropToPhoto(c) {
+  const w = c.width, h = c.height, sc = Math.min(1, 300 / Math.max(w, h));
+  const sw = Math.max(1, Math.round(w * sc)), sh = Math.max(1, Math.round(h * sc));
+  const s = document.createElement('canvas'); s.width = sw; s.height = sh;
+  const sx = s.getContext('2d'); sx.drawImage(c, 0, 0, sw, sh);
+  const px = sx.getImageData(0, 0, sw, sh).data;
+  let x0 = sw, y0 = sh, x1 = -1, y1 = -1; const top = Math.round(sh * 0.04);
+  for (let y = top; y < sh; y++) for (let x = 0; x < sw; x++) { const i = (y * sw + x) * 4; if (px[i] < 235 || px[i + 1] < 235 || px[i + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (x1 < 0 || (x1 - x0) * (y1 - y0) > sw * sh * 0.9) return c;
+  const X = Math.max(0, Math.floor(x0 / sc) - 4), Y = Math.max(0, Math.floor(y0 / sc) - 4), W = Math.min(w - X, Math.ceil((x1 - x0 + 1) / sc) + 8), H = Math.min(h - Y, Math.ceil((y1 - y0 + 1) / sc) + 8);
+  const o = document.createElement('canvas'); o.width = W; o.height = H; o.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H); return o;
+}
+function scaleTo(c, maxSide) {
+  const k = Math.min(1, maxSide / Math.max(c.width, c.height)); if (k === 1 && Math.max(c.width, c.height) >= 1000) return c;
+  const kk = Math.max(c.width, c.height) < 1000 ? 1000 / Math.max(c.width, c.height) : k;
+  const o = document.createElement('canvas'); o.width = Math.round(c.width * kk); o.height = Math.round(c.height * kk); o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o;
+}
+function rotate(c, deg) {
+  const o = document.createElement('canvas'); const side = deg % 180 !== 0;
+  o.width = side ? c.height : c.width; o.height = side ? c.width : c.height;
+  const x = o.getContext('2d'); x.translate(o.width / 2, o.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2); return o;
+}
+const realWords = t => (String(t).match(/\b[A-Za-z]{4,}\b/g) || []).filter(w => /[aeiouy]/i.test(w) && !/(.)\1\1/i.test(w)).length;
+async function ocrPage(hash) {
+  const t = trip(); const f = findPage(hash); if (!f) return;
+  const w = await getTess();
+  const page = f.pg.caption ? await renderLarge(f.fl, f.pg.num, 2600, 3700) : await renderLarge(f.fl, f.pg.num, 1800, 1800);
+  const img = scaleTo(cropToPhoto(page), 2000);
+  let best = null;
+  for (const deg of [0, 90, 270, 180]) {
+    const r = await w.recognize(deg ? rotate(img, deg) : img);
+    const score = (r.data.confidence || 0) + realWords(r.data.text) * 2;
+    if (!best || score > best.score) best = { text: r.data.text || '', score, conf: r.data.confidence || 0 };
+    if (best.conf >= 70 && realWords(best.text) >= 8) break; // clear enough, no need to rotate
+    if (deg === 270 && best.conf >= 55) break;
+  }
+  const text = best.text.slice(0, 2500);
+  const d = t.pages[hash] || (t.pages[hash] = {});
+  d.ocr = text;
+  const form = t.forms.find(x => x.id === d.formId);
+  if (form?.insurance && d.studentId && d.kind !== 'back') fillInsurance(t, form.id, d.studentId, (f.pg.text || '') + '\n' + text);
+  save();
+  return text;
+}
+// Reads insurance-card photos in the background so card backs can be set aside automatically.
+function autoReadQueue() {
+  const t = trip(); if (!t) return [];
+  const q = [];
+  for (const fl of SES.files) {
+    const f = t.forms.find(x => x.id === fl.formId);
+    if (!f || f.type !== 'photo' || !f.insurance || fl.status !== 'ready') continue;
+    for (const pg of fl.pages) {
+      if (!pg.photo || !pg.hash || pg.dup) continue;
+      const d = t.pages[pg.hash]; if (!d || d.confirmed || d.kindSet || d.ocr != null) continue;
+      if (norm(pg.text).length > 40) continue; // already has readable text
+      q.push(pg.hash);
+    }
+  }
+  return q;
+}
+async function autoRead() {
+  const A = SES.autoOcr;
+  if (A.running || A.failed) return;
+  let q = autoReadQueue(); if (!q.length) return;
+  A.running = true; A.stop = false; A.done = 0; A.total = q.length; softRender();
+  while (q.length && !A.stop) {
+    const h = q.shift();
+    try { await ocrPage(h); }
+    catch (e) { A.failed = true; toast('Could not read card text (' + (e.message || 'offline?') + '). Backs will need to be marked by hand.', 6000); break; }
+    A.done++; guessAll(); softRender();
+    if (!q.length) { q = autoReadQueue(); A.total = A.done + q.length; }
+  }
+  A.running = false; guessAll(); softRender();
+}
+// Re-render unless the person is typing or choosing in a box.
+function softRender() { const a = document.activeElement; if (a && a.closest && a.closest('#view') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return; const y = window.scrollY; render(); window.scrollTo(0, y); }
+function fillInsurance(t, fid, sid, text) {
+  const ex = extractInsurance(text); const sd = sdGet(t, fid, sid, true);
+  if (!sd.carrier && ex.carrier) sd.carrier = ex.carrier;
+  if (!sd.memberId && ex.memberId) sd.memberId = ex.memberId;
+}
+
+/* ============================================================
+   RENDERING
+   ============================================================ */
+const TABS = [['overview', 'Overview'], ['upload', 'Upload PDFs'], ['review', 'Review pages'], ['missing', 'Still missing'], ['setup', 'Roster & forms'], ['sheet', 'Google Sheet'], ['backup', 'Backup']];
+function render() {
+  renderPicker();
+  const t = trip();
+  const tabs = $('#tabs');
+  if (!t) { tabs.innerHTML = ''; $('#view').innerHTML = welcomeHTML(); return; }
+  const ctx = buildCtx(t);
+  const todo = Object.values(t.pages).filter(d => !d.confirmed && d.kind !== 'back' && d.kind !== 'ignore' && SES.files.some(f => f.name === d.file)).length;
+  const unm = ctx.unmatched.size;
+  tabs.innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${l}${k === 'review' && todo ? `<span class="count">${todo}</span>` : ''}${k === 'setup' && unm ? `<span class="count">${unm}</span>` : ''}</button>`).join('');
+  const v = $('#view');
+  const fn = { overview: overviewHTML, upload: uploadHTML, review: reviewHTML, missing: missingHTML, setup: setupHTML, sheet: sheetHTML, backup: backupHTML }[S.tab] || overviewHTML;
+  v.innerHTML = (storageOK ? '' : `<div class="notice">This browser is not allowing saved data (private window?). Your work will be lost when you close the page. Use a normal window, or download a backup often.</div>`) + fn(t, ctx);
+}
+function renderPicker() {
+  const t = trip();
+  $('#tripPicker').innerHTML = S.trips.length ? `
+    <select id="tripSel" aria-label="Choose trip">${S.trips.map(x => `<option value="${x.id}" ${x.id === S.active ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <button data-act="newTrip">+ New trip</button>` : '';
+}
+function welcomeHTML() {
+  return `<div class="panel welcome"><h2>Welcome</h2>
+  <p>This tool checks Chapperone reports and uploaded document photos against your student list, one trip at a time.</p>
+  <ol class="small"><li>Create a trip and paste your student list (and any nicknames).</li><li>Drop in the Chapperone report PDFs, as large as they come.</li><li>Confirm the photo pages, then print the summary or copy the results into your Google Sheet.</li></ol>
+  <p class="small muted">Everything is saved only in this browser on this device. Download a backup to move it to another computer.</p>
+  <button class="primary" data-act="newTrip">Create your first trip</button></div>`;
+}
+
+/* ----- Overview ----- */
+function overviewHTML(t, ctx) {
+  if (!t.roster.length) return `<div class="panel"><h2>${esc(t.name)}</h2><p>Start by adding your students in <button class="link" data-tab="setup">Roster &amp; forms</button>.</p></div>`;
+  const counts = t.forms.map(f => { const c = { ok: 0, warn: 0, bad: 0 }; t.roster.forEach(s => c[status(t, ctx, f, s.id).s]++); return c; });
+  let allDone = 0;
+  const rows = t.roster.map(s => {
+    const st = t.forms.map(f => status(t, ctx, f, s.id));
+    const all = st.every(x => x.s === 'ok'); if (all) allDone++;
+    return `<tr><td>${esc(s.name)}</td>${st.map((x, i) => { const sd = sdGet(t, t.forms[i].id, s.id, false); return `<td class="cell ${x.s === 'ok' ? 'ok' : x.s === 'warn' ? 'warn' : 'bad'}" data-cell="${t.forms[i].id}|${s.id}" title="${esc(LBL[x.s] + ': ' + x.why)}">${SYM[x.s]}${sd?.note ? '<span class="note">✎</span>' : ''}</td>`; }).join('')}<td class="cell ${all ? 'ok' : ''}" style="cursor:default">${all ? '✓' : ''}</td></tr>`;
+  }).join('');
+  return `
+  ${ctx.unmatched.size ? `<div class="notice">${ctx.unmatched.size === 1 ? '1 name on the reports doesn’t' : ctx.unmatched.size + ' names on the reports don’t'} match your roster. <button class="link" data-tab="setup">Match them</button></div>` : ''}
+  <div class="panel">
+    <div class="row spread"><h2>${esc(t.name)}</h2><div class="row"><button data-act="print">Print / save PDF</button></div></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Students</div><div class="v">${t.roster.length}</div></div>
+      <div class="stat"><div class="k">All complete</div><div class="v">${allDone}</div></div>
+      ${t.forms.map((f, i) => `<div class="stat"><div class="k">${esc(f.name)}</div><div class="v">${counts[i].ok}<span class="muted small"> / ${t.roster.length}</span></div>${counts[i].warn ? `<span class="pill warn">${counts[i].warn} to review</span>` : ''}</div>`).join('')}
+    </div>
+    <div class="legend"><span><span class="pill ok">✓</span> Complete</span><span><span class="pill warn">?</span> Needs review</span><span><span class="pill bad">✗</span> Missing</span><span>Tap any box for details or to mark it yourself.</span></div>
+    <div class="tablewrap"><table class="grid"><thead><tr><th>Student</th>${t.forms.map(f => `<th>${esc(f.name)}</th>`).join('')}<th>All complete</th></tr></thead><tbody>${rows}</tbody></table></div>
+  </div>`;
+}
+
+/* ----- Upload ----- */
+function uploadHTML(t) {
+  return `<div class="panel"><h2>Upload Chapperone PDFs</h2>
+    <p class="small muted">Drop the whole report, however large. It's read here on your device; nothing is uploaded. Load new reports any time, and earlier results are kept. Photo pages you already confirmed are remembered.</p>
+    <label class="drop" id="drop"><strong>Drop PDFs here</strong><span class="muted">or tap to choose files</span>
+      <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden></label>
+    <div class="files" id="files">${filesHTML(t)}</div>
+  </div>
+  <div class="panel"><h2>Reports loaded for this trip</h2>${t.forms.map(f => { const r = t.reports[f.id]; return `<div class="row spread" style="border-top:1px solid var(--line);padding:6px 0"><span>${esc(f.name)}</span><span class="small muted">${r ? esc(r.fileName || '') + ' · ' + new Date(r.loadedAt).toLocaleString() : 'not loaded yet'}</span></div>`; }).join('')}</div>`;
+}
+function filesHTML(t) {
+  if (!SES.files.length) return '';
+  return SES.files.map(fl => {
+    const ph = fl.pages.filter(p => p.photo).length;
+    const p = fl.parsed; const ti = p ? p.entries.filter(e => e.status === 'turned_in').length : 0; const as = p ? p.entries.length - ti : 0;
+    const st = fl.status === 'error' ? `<span class="pill bad">Could not read: ${esc(fl.error)}</span>` : fl.status === 'ready' ? '<span class="pill ok">Ready</span>' : `<span class="pill na">${fl.status === 'thumbs' ? 'Preparing page previews…' : fl.status === 'reading' ? 'Reading…' : 'Waiting'}</span>`;
+    return `<div class="file"><div class="row spread"><span class="name">${esc(fl.name)}</span>${st}</div>
+      <div class="small muted">${fl.numPages ? fl.numPages + ' pages' : ''}${p ? ` · report: ${ti} turned in, ${as} assigned` : ''}${ph ? ` · ${ph} photo page${ph > 1 ? 's' : ''}` : ''}${fl.title ? ` · “${esc(fl.title)}”` : ''}</div>
+      <div class="row" style="margin-top:6px"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Counts toward
+        <select data-filefrm="${fl.id}"><option value="">Choose a form…</option>${t.forms.map(f => `<option value="${f.id}" ${f.id === fl.formId ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+        ${!fl.formId && fl.status !== 'error' ? '<span class="pill warn">Pick the form</span>' : ''}
+        <button class="link" data-rmfile="${fl.id}">Remove</button></div>
+      ${fl.status !== 'ready' && fl.status !== 'error' ? `<div class="bar"><i style="width:${Math.round(fl.progress * 100)}%"></i></div>` : ''}</div>`;
+  }).join('');
+}
+function renderFilesOnly() { const el = $('#files'); const t = trip(); if (el && t) el.innerHTML = filesHTML(t); }
+
+/* ----- Review ----- */
+function reviewHTML(t, ctx) {
+  const loaded = SES.files.filter(f => f.formId && f.pages.some(p => p.photo && p.hash));
+  if (!loaded.length) return `<div class="panel"><h2>Review photo pages</h2><p>No photo pages loaded in this session. <button class="link" data-tab="upload">Upload a PDF</button> with photos (for example the Medical Insurance Card report). Pages you confirmed before are still counted.</p></div>`;
+  const formIds = [...new Set(loaded.map(f => f.formId))];
+  if (!formIds.includes(SES.reviewForm)) SES.reviewForm = formIds[0];
+  const f = t.forms.find(x => x.id === SES.reviewForm);
+  const files = loaded.filter(x => x.formId === f.id).sort(fileSort);
+  const items = []; let backs = 0;
+  for (const fl of files) { if (SES.reviewFile && fl.id !== SES.reviewFile) continue; for (const pg of fl.pages) if (pg.photo && pg.hash && !pg.dup) { const d = t.pages[pg.hash] || {}; const setAside = d.kind === 'back' || d.kind === 'ignore'; if (setAside) backs++; if (SES.reviewShow === 'todo' && (d.confirmed || setAside)) continue; if (SES.reviewShow === 'backs' && !setAside) continue; items.push({ fl, pg, d }); } }
+  const total = files.reduce((n, fl) => n + fl.pages.filter(p => p.photo && p.hash && !p.dup).length, 0);
+  const done = files.reduce((n, fl) => n + fl.pages.filter(p => p.photo && p.hash && !p.dup && t.pages[p.hash]?.confirmed).length, 0);
+  const opts = sid => `<option value="">— not a student / unknown —</option>` + [...t.roster].sort((a, b) => natSort(a.name, b.name)).map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  const kinds = f.type === 'photo' && f.insurance ? [['front', 'Front of card'], ['back', 'Back of card'], ['other', 'Other / not a card'], ['ignore', 'Ignore (blank, duplicate)']] : [['document', 'Document page'], ['other', 'Other'], ['ignore', 'Ignore (blank, duplicate)']];
+  const cards = items.map(({ fl, pg, d }) => {
+    const sid = d.studentId || '';
+    let extra = '';
+    if (sid && f.insurance && d.kind === 'front') { const sd = sdGet(t, f.id, sid, false) || {}; extra = `<label class="f">Insurance company<input data-sd="carrier" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input data-sd="memberId" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.memberId || '')}"></label>`; }
+    if (sid && f.type === 'signatures') extra = sigBoxes(t, ctx, f, sid);
+    return `<div class="pcard ${d.confirmed ? 'confirmed' : ''} ${d.kind === 'ignore' ? 'ignored' : ''}">
+      <button class="thumb" data-zoom="${esc(pg.hash)}" aria-label="Enlarge page">${pg.thumb ? `<img src="${pg.thumb}" alt="Page ${pg.num}">` : '…'}</button>
+      <div class="meta">${esc(fl.name.replace(/\.pdf$/i, ''))} · page ${pg.num}${pg.caption ? '<br>' + esc(pg.caption) : ''}</div>
+      <select data-pg="${esc(pg.hash)}" data-f="studentId" aria-label="Student">${opts(sid)}</select>
+      <select data-pg="${esc(pg.hash)}" data-f="kind" aria-label="Page type">${kinds.map(([k, l]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="why">${d.kind === 'back' ? 'Set aside: back of card' : d.kind === 'ignore' ? 'Set aside: ignored' : d.confirmed ? '✓ Confirmed' : esc(d.why || 'No guess')}</div>
+      ${extra}
+      <div class="row">${d.confirmed ? `<button data-unconfirm="${esc(pg.hash)}">Undo</button>` : `<button class="primary" data-confirm="${esc(pg.hash)}">✓ Confirm</button>`}<button data-ocr="${esc(pg.hash)}">Read text</button></div>
+    </div>`;
+  }).join('');
+  return `<div class="panel">
+    <div class="row spread"><h2>Review photo pages</h2><span class="small muted">${done} confirmed · ${backs} set aside · ${total - done - backs > 0 ? total - done - backs : 0} to check</span></div>
+    ${f.insurance ? `<div class="notice info small">Card backs have no student information, so they are set aside automatically and don't need checking. ${SES.autoOcr.running ? `Reading cards on this device to find the backs: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : SES.autoOcr.total ? 'Finished reading cards.' : ''} If a front was set aside by mistake, choose “Set aside” above and change it to Front.</div>` : ''}
+    <p class="small muted">Each page has a best guess. Fix the student or page type if needed, then confirm. Changing a box counts as confirming. Pages after a corrected page are re-guessed automatically. “Read text” reads the photo on this device to find names and member IDs, and takes a few seconds per page.</p>
+    <div class="row" style="margin-bottom:12px">
+      ${formIds.length > 1 ? `<select data-review="form">${formIds.map(id => `<option value="${id}" ${id === f.id ? 'selected' : ''}>${esc(t.forms.find(x => x.id === id)?.name)}</option>`).join('')}</select>` : `<strong>${esc(f.name)}</strong>`}
+      <select data-review="file"><option value="">All files</option>${files.map(fl => `<option value="${fl.id}" ${fl.id === SES.reviewFile ? 'selected' : ''}>${esc(fl.name)}</option>`).join('')}</select>
+      <select data-review="show"><option value="todo" ${SES.reviewShow === 'todo' ? 'selected' : ''}>Not confirmed yet</option><option value="backs" ${SES.reviewShow === 'backs' ? 'selected' : ''}>Set aside (card backs, ignored)</option><option value="all" ${SES.reviewShow === 'all' ? 'selected' : ''}>All pages</option></select>
+      <button data-act="confirmShown" ${items.some(i => !i.d.confirmed) ? '' : 'disabled'}>Confirm all shown</button>
+      <button data-act="ocrAll" ${SES.ocrBusy ? 'disabled' : ''}>${SES.ocrBusy ? 'Reading…' : 'Read text on shown pages'}</button>
+      ${SES.ocrBusy ? '<button data-act="ocrStop">Stop</button>' : ''}
+    </div>
+    ${items.length ? `<div class="cards">${cards}</div>` : '<p>All pages here are confirmed. 🎉</p>'}
+  </div>`;
+}
+function sigBoxes(t, ctx, f, sid) {
+  const sd = sdGet(t, f.id, sid, false) || {};
+  const ps = ctx.parents[sid] || [];
+  const rep = ctx.rep[f.id]?.[sid];
+  const fromRep = (rep?.completed || []).map(c => c.name);
+  const keys = [...ps.map(p => ({ k: norm(p.name), l: p.name })), { k: 'parent 1', l: 'Parent/guardian 1' }, { k: 'parent 2', l: 'Parent/guardian 2' }];
+  const show = ps.length >= 2 ? keys.slice(0, ps.length) : ps.length === 1 ? [keys[0], { k: 'parent 2', l: 'Second parent/guardian' }] : keys.slice(-2);
+  return `<div class="small"><div class="muted">Signed by (need ${+f.required || 2}):</div>${fromRep.length ? `<div class="muted">On report: ${fromRep.map(esc).join(', ')}</div>` : ''}${show.map(x => `<label class="chk"><input type="checkbox" data-sig="${esc(x.k)}" data-fid="${f.id}" data-sid="${sid}" ${sd.sigs?.[x.k] ? 'checked' : ''}> ${esc(x.l)}</label>`).join('<br>')}</div>`;
+}
+
+/* ----- Missing ----- */
+function missingHTML(t, ctx) {
+  const forms = SES.missForm ? t.forms.filter(f => f.id === SES.missForm) : t.forms;
+  const list = [];
+  for (const s of t.roster) {
+    const items = forms.map(f => ({ f, st: status(t, ctx, f, s.id) })).filter(x => x.st.s === 'bad' || (SES.missReview && x.st.s === 'warn'));
+    if (items.length) list.push({ s, items, parents: ctx.parents[s.id] || [] });
+  }
+  const emails = [...new Set(list.flatMap(x => x.parents.map(p => p.email).filter(Boolean)))];
+  return `<div class="panel">
+    <div class="row spread"><h2>Still missing (${list.length} student${list.length === 1 ? '' : 's'})</h2>
+      <div class="row"><button data-act="copyEmails" ${emails.length ? '' : 'disabled'}>Copy ${emails.length} parent email${emails.length === 1 ? '' : 's'}</button><button data-act="copyMissing">Copy as text</button><button data-act="print">Print / save PDF</button></div></div>
+    <div class="row" style="margin-bottom:8px"><select data-miss="form"><option value="">All forms</option>${t.forms.map(f => `<option value="${f.id}" ${f.id === SES.missForm ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
+      <label class="chk"><input type="checkbox" data-miss="review" ${SES.missReview ? 'checked' : ''}> Include “needs review”</label></div>
+    ${list.length ? list.map(x => `<div class="miss"><div class="who">${esc(x.s.name)}</div>
+      <div class="small">${x.items.map(i => `<span class="pill ${i.st.s === 'warn' ? 'warn' : 'bad'}" title="${esc(i.st.why)}">${esc(i.f.name)}</span>`).join(' ')}</div>
+      <div class="small muted">${x.parents.length ? x.parents.map(p => esc(p.name) + (p.email ? ' &lt;' + esc(p.email) + '&gt;' : '')).join(' · ') : 'No parent contact on the reports'}</div></div>`).join('') : '<p>Nothing missing. 🎉</p>'}
+  </div>`;
+}
+function missingText(t, ctx) {
+  const forms = SES.missForm ? t.forms.filter(f => f.id === SES.missForm) : t.forms;
+  const out = [];
+  for (const s of t.roster) {
+    const items = forms.map(f => ({ f, st: status(t, ctx, f, s.id) })).filter(x => x.st.s === 'bad' || (SES.missReview && x.st.s === 'warn'));
+    if (items.length) out.push(`${s.name}: ${items.map(i => i.f.name + (i.st.s === 'warn' ? ' (review)' : '')).join(', ')}`);
+  }
+  return out.join('\n');
+}
+
+/* ----- Setup ----- */
+function setupHTML(t, ctx) {
+  const rosterText = t.roster.map(s => s.name + ((s.aliases || []).length ? ' = ' + s.aliases.join(', ') : '')).join('\n');
+  const unm = [...ctx.unmatched.entries()];
+  return `
+  ${unm.length ? `<div class="panel"><h2>Names on reports that don't match the roster (${unm.length})</h2>
+    <p class="small muted">Choose who each name is. Your choice is saved as a nickname, so it matches automatically next time.</p>
+    ${unm.map(([n, u]) => { const sg = suggest(t, u.name); return `<div class="unm"><span class="nm">${esc(u.name)}</span><span class="small muted">${esc([...u.forms].join(', '))}${u.parents[0] ? ' · parent ' + esc(u.parents[0].name) : ''}</span>
+      <select data-unm="${esc(n)}"><option value="">Choose…</option>${sg ? `<option value="${sg.id}" selected>${esc(sg.name)} (suggested)</option>` : ''}<option value="__add">➕ Add as a new student</option><option value="__ignore">Ignore this name</option>${[...t.roster].sort((a, b) => natSort(a.name, b.name)).map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+      <button data-unmapply="${esc(n)}">Apply</button></div>`; }).join('')}
+    <div class="row" style="margin-top:8px"><button data-act="unmAll">Apply all suggestions</button></div></div>` : ''}
+  <div class="grid2">
+    <div class="panel"><h2>Trip</h2>
+      <label class="f">Trip name<input id="tripName" value="${esc(t.name)}"></label>
+      <div class="row" style="margin-top:10px"><button data-act="renameTrip">Save name</button><button class="danger" data-act="deleteTrip">Delete this trip</button></div>
+    </div>
+    <div class="panel"><h2>Ignored names</h2>${Object.keys(t.ignored).length ? Object.keys(t.ignored).map(n => `<div class="row spread"><span>${esc(n)}</span><button class="link" data-unignore="${esc(n)}">Stop ignoring</button></div>`).join('') : '<p class="small muted">None.</p>'}</div>
+  </div>
+  <div class="panel"><h2>Student roster (${t.roster.length})</h2>
+    <p class="small muted">One student per line, spelled the way your Google Sheet spells them. Add nicknames or other spellings after an equals sign, separated by commas.<br>Example: <code>Amy McClure = Charlotte McClure, Charlotte</code></p>
+    <textarea id="rosterTxt" spellcheck="false" placeholder="Paste student names here, one per line">${esc(rosterText)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="primary" data-act="saveRoster">Save roster</button>${unm.length ? `<button data-act="addFromReports">Add all ${unm.length} unmatched report names</button>` : ''}</div>
+  </div>
+  <div class="panel"><h2>Forms and rules</h2>
+    <p class="small muted">“Sheet column” is the checkbox column in your Google Sheet. “Report titles” are learned automatically from uploaded reports.</p>
+    <div class="tablewrap" style="border:0"><table class="forms-table"><thead><tr><th>Form</th><th>Rule</th><th>Sheet column</th><th>Options</th><th></th></tr></thead><tbody>
+    ${t.forms.map((f, i) => `<tr>
+      <td><input type="text" data-form="${f.id}" data-k="name" value="${esc(f.name)}">${(f.titles || []).length ? `<div class="small muted">Report: ${f.titles.map(esc).join('; ')} <button class="link" data-cleartitles="${f.id}">clear</button></div>` : ''}</td>
+      <td><select data-form="${f.id}" data-k="type">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td><input type="text" data-form="${f.id}" data-k="col" value="${esc(f.col || '')}" style="width:60px" maxlength="3"></td>
+      <td class="small">${f.type === 'signatures' ? `<label class="chk">Need <input type="number" min="1" max="4" data-form="${f.id}" data-k="required" value="${+f.required || 2}" style="width:56px"> signatures</label>` : ''}${f.type === 'photo' ? `<label class="chk"><input type="checkbox" data-form="${f.id}" data-k="insurance" ${f.insurance ? 'checked' : ''}> Insurance card (front required, record member ID)</label>` : ''}</td>
+      <td class="row" style="flex-wrap:nowrap"><button data-formmove="${f.id}|-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button data-formmove="${f.id}|1" ${i < t.forms.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="danger" data-formdel="${f.id}" aria-label="Delete form">✕</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="row" style="margin-top:8px"><button data-act="addForm">+ Add form</button></div>
+    <h3>How each rule decides “complete”</h3>
+    <ul class="small muted">
+      <li><b>Turned in on the report</b>: the student is listed under “Turned In” (good for acknowledgements and online forms).</li>
+      <li><b>On any loaded report</b>: the student appears on any Chapperone report (good for “On the System?”).</li>
+      <li><b>Photo must be confirmed</b>: a page is confirmed in Review as the front of the card (or a document page).</li>
+      <li><b>Needs parent signatures</b>: the number of different parents is reached, counting parents listed as “completed by” on the report plus the signatures you tick in Review.</li>
+      <li>You can always tap a box in Overview and mark it complete or not complete yourself.</li>
+    </ul>
+  </div>`;
+}
+
+/* ----- Google Sheet ----- */
+function sheetHTML(t, ctx) {
+  const sh = t.sheet;
+  return `<div class="panel"><h2>Send results to your Google Sheet</h2>
+    <p class="small muted">The app can't reach your Google account, which keeps your data private. Instead, copy the script below into your sheet's Apps Script and run it once each time you want to update the checkboxes.</p>
+    <div class="grid2">
+      <div><label class="f">Tab with the checkboxes<input data-sheet="tab" value="${esc(sh.tab)}"></label>
+        <div class="row" style="margin-top:8px"><label class="f">Name column<input data-sheet="nameCol" value="${esc(sh.nameCol)}" style="width:80px"></label><label class="f">First student row<input type="number" data-sheet="firstRow" value="${+sh.firstRow}" style="width:90px"></label><label class="f">“All complete” column<input data-sheet="allCol" value="${esc(sh.allCol || '')}" style="width:80px"></label></div>
+        <label class="f" style="margin-top:8px">When a form isn't complete
+          <select data-sheet="mode"><option value="check" ${sh.mode !== 'exact' ? 'selected' : ''}>Leave the box alone (only ever check boxes)</option><option value="exact" ${sh.mode === 'exact' ? 'selected' : ''}>Uncheck the box (sheet matches this app exactly)</option></select></label></div>
+      <div><p class="small" style="margin-top:0"><b>Optional:</b> also copy “all complete” to another tab</p>
+        <label class="f">Other tab (leave blank to skip)<input data-sheet="syncTab" value="${esc(sh.syncTab || '')}"></label>
+        <div class="row" style="margin-top:8px"><label class="f">Name column<input data-sheet="syncNameCol" value="${esc(sh.syncNameCol || '')}" style="width:80px"></label><label class="f">Checkbox column<input data-sheet="syncCol" value="${esc(sh.syncCol || '')}" style="width:80px"></label><label class="f">First row<input type="number" data-sheet="syncFirstRow" value="${+sh.syncFirstRow || 2}" style="width:80px"></label></div></div>
+    </div>
+    <h3>Steps</h3>
+    <ol class="small"><li>Click <b>Copy script</b>.</li><li>In your Google Sheet open <b>Extensions → Apps Script</b>. If a function named <code>updateFromTripDocs</code> is already there, delete it, then paste this at the bottom.</li><li>Choose <code>updateFromTripDocs</code> in the function list, click <b>Run</b>, then check the Execution log.</li></ol>
+    <div class="row"><button class="primary" data-act="copyScript">Copy script</button><button data-act="csv">Download CSV</button><label class="chk small"><input type="checkbox" id="csvIns"> Include insurance details in CSV</label></div>
+    <textarea readonly style="margin-top:10px;min-height:260px" id="scriptOut">${esc(genScript(t, ctx))}</textarea>
+  </div>`;
+}
+function genScript(t, ctx) {
+  const sh = t.sheet;
+  const COMPLETE = {};
+  const allCols = [];
+  for (const f of t.forms) {
+    const L = String(f.col || '').trim().toUpperCase(); if (!/^[A-Z]{1,3}$/.test(L)) continue;
+    allCols.push(L);
+    if (f.type === 'manual') { const done = t.roster.filter(s => status(t, ctx, f, s.id).s === 'ok').map(s => s.name); if (!done.length) continue; COMPLETE[L] = { manual: true, names: done }; continue; }
+    COMPLETE[L] = { manual: false, names: t.roster.filter(s => status(t, ctx, f, s.id).s === 'ok').map(s => s.name) };
+  }
+  const sync = sh.syncTab && sh.syncNameCol && sh.syncCol ? { tab: sh.syncTab, nameCol: sh.syncNameCol.toUpperCase(), col: sh.syncCol.toUpperCase(), firstRow: +sh.syncFirstRow || 2 } : null;
+  return `// Generated by Trip Docs Checker on ${new Date().toLocaleString()} for "${t.name.replace(/[\r\n]/g, ' ')}"
+// Paste into Extensions > Apps Script, choose updateFromTripDocs, and click Run.
+function updateFromTripDocs() {
+  const TAB = ${JSON.stringify(sh.tab)};
+  const NAME_COL = ${JSON.stringify(String(sh.nameCol).toUpperCase())};
+  const FIRST_ROW = ${+sh.firstRow || 2};
+  const ALL_COMPLETE_COL = ${JSON.stringify(String(sh.allCol || '').toUpperCase())};
+  const ALL_COLS = ${JSON.stringify(allCols)};
+  const ONLY_CHECK = ${sh.mode !== 'exact'}; // true = never unchecks a box
+  const SYNC = ${JSON.stringify(sync)};
+  const COMPLETE = {
+${Object.entries(COMPLETE).map(([L, v]) => `    ${JSON.stringify(L)}: { manual: ${v.manual}, names: ${JSON.stringify(v.names)} }`).join(',\n')}
+  };
+
+  const col = L => L.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  const clean = v => String(v).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
+    .replace(/['\\u2019\\u2018\`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(TAB);
+  if (!sh) throw new Error('No tab named "' + TAB + '"');
+  const n = sh.getLastRow() - FIRST_ROW + 1;
+  if (n < 1) return;
+  const names = sh.getRange(FIRST_ROW, col(NAME_COL), n, 1).getValues().map(r => clean(r[0]));
+  const notFound = [];
+  Object.keys(COMPLETE).forEach(L => {
+    const info = COMPLETE[L];
+    const want = new Set(info.names.map(clean));
+    const rng = sh.getRange(FIRST_ROW, col(L), n, 1);
+    const vals = rng.getValues();
+    names.forEach((nm, i) => {
+      if (!nm) return;
+      if (want.has(nm)) vals[i][0] = true;
+      else if (!ONLY_CHECK && !info.manual) vals[i][0] = false;
+    });
+    info.names.forEach(x => { if (!names.includes(clean(x))) notFound.push(x + ' (column ' + L + ')'); });
+    rng.setValues(vals);
+  });
+  let all = null;
+  if (ALL_COMPLETE_COL && ALL_COLS.length) {
+    const cols = ALL_COLS.map(L => sh.getRange(FIRST_ROW, col(L), n, 1).getValues());
+    all = names.map((nm, i) => [nm ? cols.every(c => c[i][0] === true) : false]);
+    sh.getRange(FIRST_ROW, col(ALL_COMPLETE_COL), n, 1).setValues(all);
+  }
+  if (SYNC && all) {
+    const other = ss.getSheetByName(SYNC.tab);
+    if (other && other.getLastRow() >= SYNC.firstRow) {
+      const m = other.getLastRow() - SYNC.firstRow + 1;
+      const oNames = other.getRange(SYNC.firstRow, col(SYNC.nameCol), m, 1).getValues().map(r => clean(r[0]));
+      const rng = other.getRange(SYNC.firstRow, col(SYNC.col), m, 1);
+      const vals = rng.getValues();
+      oNames.forEach((nm, j) => { const i = names.indexOf(nm); if (nm && i >= 0) vals[j][0] = all[i][0]; });
+      rng.setValues(vals);
+    }
+  }
+  Logger.log(notFound.length ? 'Names not found on "' + TAB + '": ' + notFound.join(', ') : 'Done. All names matched.');
+}
+`;
+}
+function csvOut(t, ctx, ins) {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head = ['Student', ...t.forms.map(f => f.name), 'All complete', 'Parent emails'];
+  const insForms = ins ? t.forms.filter(f => f.insurance) : [];
+  insForms.forEach(f => head.push(f.name + ' - company', f.name + ' - member ID'));
+  const rows = [head.map(q).join(',')];
+  for (const s of t.roster) {
+    const st = t.forms.map(f => status(t, ctx, f, s.id));
+    const r = [s.name, ...st.map(x => LBL[x.s]), st.every(x => x.s === 'ok') ? 'Yes' : 'No', (ctx.parents[s.id] || []).map(p => p.email).filter(Boolean).join('; ')];
+    insForms.forEach(f => { const sd = sdGet(t, f.id, s.id, false) || {}; r.push(sd.carrier || '', sd.memberId || ''); });
+    rows.push(r.map(q).join(','));
+  }
+  return rows.join('\r\n');
+}
+
+/* ----- Backup ----- */
+function backupHTML(t) {
+  return `<div class="panel"><h2>Backup and move to another device</h2>
+    <p class="small muted">Your trips are saved only in this browser. Download a backup now and then, and to move to another computer, iPad or browser, open this app there and restore the file. The backup contains student names, parent emails and any insurance details you recorded, so keep it somewhere private. Don't put it in a public GitHub repository.</p>
+    <div class="row"><button class="primary" data-act="backupAll">Download backup (all ${S.trips.length} trip${S.trips.length === 1 ? '' : 's'})</button><button data-act="backupOne">Download this trip only</button>
+    <label class="btn">Restore from backup…<input type="file" id="restoreIn" accept="application/json,.json" hidden></label></div>
+    <h3>Theme</h3><div class="row"><select id="themeSel"><option value="">Match device</option><option value="light" ${S.theme === 'light' ? 'selected' : ''}>Light</option><option value="dark" ${S.theme === 'dark' ? 'selected' : ''}>Dark</option></select></div>
+  </div>`;
+}
+
+/* ----- Cell dialog ----- */
+function openCell(fid, sid) {
+  const t = trip(), ctx = buildCtx(t);
+  const f = t.forms.find(x => x.id === fid), s = t.roster.find(x => x.id === sid);
+  const st = status(t, ctx, f, sid); const sd = sdGet(t, fid, sid, false) || {};
+  const rep = ctx.rep[fid]?.[sid];
+  const pages = (ctx.pages[fid]?.[sid] || []);
+  const loadedThumbs = pages.map(p => findPage(p.hash)).filter(Boolean);
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>${esc(s.name)}: ${esc(f.name)}</h2><button value="cancel" aria-label="Close">✕</button></div>
+  <div class="db">
+    <p><span class="pill ${st.s === 'ok' ? 'ok' : st.s === 'warn' ? 'warn' : 'bad'}">${LBL[st.s]}</span> ${esc(st.why)}</p>
+    ${rep ? `<p class="small">Report status: <b>${esc(rep.status === 'turned_in' ? 'Turned in' : 'Assigned')}</b>${rep.completed.length ? ' · completed by ' + rep.completed.map(c => esc(c.name) + ' on ' + esc(c.date)).join('; ') : ''}</p>` : `<p class="small muted">Not listed on the ${esc(f.name)} report.</p>`}
+    ${(ctx.parents[sid] || []).length ? `<p class="small muted">Parents: ${ctx.parents[sid].map(p => esc(p.name) + (p.email ? ' &lt;' + esc(p.email) + '&gt;' : '')).join(' · ')}</p>` : ''}
+    ${f.type === 'photo' || f.type === 'signatures' ? `<p class="small">${pages.length} photo page${pages.length === 1 ? '' : 's'} linked${pages.length ? ': ' + pages.map(p => esc(p.file || '') + ' p.' + p.page + ' (' + esc(p.kind || '?') + (p.confirmed ? ', confirmed' : ', not confirmed') + ')').join('; ') : ''}</p>
+      ${loadedThumbs.length ? `<div class="row">${loadedThumbs.map(x => `<img src="${x.pg.thumb}" alt="" style="height:90px;border:1px solid var(--line);border-radius:6px">`).join('')}</div>` : ''}` : ''}
+    ${f.insurance ? `<div class="row"><label class="f">Insurance company<input id="cCarrier" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input id="cMember" value="${esc(sd.memberId || '')}"></label></div>` : ''}
+    ${f.type === 'signatures' ? sigBoxes(t, ctx, f, sid) : ''}
+    <h3>Decide it yourself</h3>
+    <div class="row"><label class="chk"><input type="radio" name="ov" value="" ${!sd.override ? 'checked' : ''}> Automatic</label><label class="chk"><input type="radio" name="ov" value="complete" ${sd.override === 'complete' ? 'checked' : ''}> Complete</label><label class="chk"><input type="radio" name="ov" value="missing" ${sd.override === 'missing' ? 'checked' : ''}> Not complete</label></div>
+    <label class="f" style="margin-top:10px">Note<input id="cNote" value="${esc(sd.note || '')}" placeholder="e.g. family is self-pay; dental card only"></label>
+  </div>
+  <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-cellsave="${fid}|${sid}">Save</button></div></form>`;
+  dlg.showModal();
+}
+async function openZoom(hash) {
+  const f = findPage(hash); if (!f) return;
+  const t = trip(); const d = t.pages[hash] || {};
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>${esc(f.fl.name)} · page ${f.pg.num}</h2><button value="cancel" aria-label="Close">✕</button></div><div class="db zoom"><p class="muted">Loading…</p></div><div class="df"><button value="cancel">Close</button></div></form>`;
+  dlg.showModal();
+  try {
+    const c = await renderLarge(f.fl, f.pg.num, 1400);
+    const url = c.toDataURL('image/jpeg', 0.85);
+    const txt = [f.pg.caption, f.pg.text, d.ocr].filter(Boolean).join('\n');
+    $('.zoom', dlg).innerHTML = `<img src="${url}" alt="Page ${f.pg.num}">${txt ? `<h3>Text found</h3><pre class="ocr">${esc(txt)}</pre>` : ''}`;
+  } catch (e) { $('.zoom', dlg).textContent = 'Could not show this page.'; }
+}
+function newTripDialog() {
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>New trip</h2><button value="cancel" aria-label="Close">✕</button></div>
+  <div class="db"><label class="f">Trip name<input id="ntName" placeholder="e.g. Moab 2027"></label>
+  <label class="f" style="margin-top:10px">Start with
+    <select id="ntTpl"><option value="std">Standard 6 Chapperone forms (sheet columns C–H)</option><option value="blank">No forms (I'll add them)</option>${S.trips.map(x => `<option value="copy:${x.id}">Same forms and sheet setup as “${esc(x.name)}”</option>`).join('')}</select></label></div>
+  <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-act="createTrip">Create</button></div></form>`;
+  dlg.showModal(); setTimeout(() => $('#ntName')?.focus(), 50);
+}
+
+/* ----- Print ----- */
+function printDialog() {
+  const t = trip(); const hasIns = t.forms.some(f => f.insurance);
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>Print or save as PDF</h2><button value="cancel" aria-label="Close">✕</button></div>
+  <div class="db"><label class="chk"><input type="checkbox" id="pGrid" checked> Status table for every student</label><br>
+  <label class="chk"><input type="checkbox" id="pMiss" checked> Still-missing list with parent contacts</label><br>
+  ${hasIns ? `<label class="chk"><input type="checkbox" id="pIns"> Insurance companies and member IDs</label><br>
+  <label class="chk" style="margin-left:24px"><input type="checkbox" id="pMask" checked> Show only the last 4 characters of member IDs</label>` : ''}
+  <p class="small muted">In the print window, choose “Save as PDF” to keep a copy.</p></div>
+  <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-act="doPrint">Print</button></div></form>`;
+  dlg.showModal();
+}
+function doPrint(opt) {
+  const t = trip(), ctx = buildCtx(t);
+  let h = `<h1>${esc(t.name)}: document summary</h1><div>Printed ${esc(new Date().toLocaleString())} · ${t.roster.length} students · ✓ complete, ? needs review, ✗ missing</div>`;
+  if (opt.grid) {
+    h += `<h2>Status</h2><table><thead><tr><th>Student</th>${t.forms.map(f => `<th>${esc(f.name)}</th>`).join('')}<th>All</th></tr></thead><tbody>`;
+    for (const s of t.roster) { const st = t.forms.map(f => status(t, ctx, f, s.id)); h += `<tr><td>${esc(s.name)}</td>${st.map(x => `<td>${SYM[x.s]}</td>`).join('')}<td>${st.every(x => x.s === 'ok') ? '✓' : ''}</td></tr>`; }
+    h += `</tbody><tfoot><tr><td><b>Complete</b></td>${t.forms.map(f => `<td><b>${t.roster.filter(s => status(t, ctx, f, s.id).s === 'ok').length}</b></td>`).join('')}<td></td></tr></tfoot></table>`;
+  }
+  if (opt.miss) {
+    h += `<h2>Still missing</h2>`;
+    let any = false;
+    for (const s of t.roster) {
+      const items = t.forms.map(f => ({ f, st: status(t, ctx, f, s.id) })).filter(x => x.st.s !== 'ok');
+      if (!items.length) continue; any = true;
+      const notes = t.forms.map(f => sdGet(t, f.id, s.id, false)?.note).filter(Boolean);
+      h += `<div class="pm"><b>${esc(s.name)}</b>: ${items.map(i => esc(i.f.name) + (i.st.s === 'warn' ? ' (review)' : '')).join(', ')}<br><small>${(ctx.parents[s.id] || []).map(p => esc(p.name) + (p.email ? ' ' + esc(p.email) : '')).join(' · ')}${notes.length ? ' · Notes: ' + notes.map(esc).join('; ') : ''}</small></div>`;
+    }
+    if (!any) h += '<p>Nothing missing.</p>';
+  }
+  if (opt.ins) {
+    for (const f of t.forms.filter(x => x.insurance)) {
+      h += `<h2>${esc(f.name)}</h2><table><thead><tr><th>Student</th><th>Insurance company</th><th>Member ID</th><th>Status</th></tr></thead><tbody>`;
+      for (const s of t.roster) { const sd = sdGet(t, f.id, s.id, false) || {}; let id = sd.memberId || ''; if (opt.mask && id.length > 4) id = '•••' + id.slice(-4); h += `<tr><td>${esc(s.name)}</td><td>${esc(sd.carrier || '')}</td><td>${esc(id)}</td><td>${SYM[status(t, ctx, f, s.id).s]}</td></tr>`; }
+      h += '</tbody></table>';
+    }
+  }
+  $('#printArea').innerHTML = h;
+  setTimeout(() => window.print(), 50);
+}
+
+/* ============================================================
+   EVENTS
+   ============================================================ */
+function rosterFromText(t, txt) {
+  const old = new Map(t.roster.map(s => [norm(s.name), s]));
+  const out = []; const seen = new Set();
+  for (const line of txt.split(/\r?\n/)) {
+    const raw = line.replace(/\t.*$/, '').trim(); if (!raw) continue;
+    const [nm, al] = raw.split('=');
+    const name = nm.replace(/^\d+[.)]?\s+/, '').replace(/\s+/g, ' ').trim(); const n = norm(name);
+    if (!n || seen.has(n)) continue; seen.add(n);
+    const aliases = (al || '').split(',').map(a => a.trim()).filter(Boolean);
+    const prev = old.get(n);
+    out.push({ id: prev ? prev.id : rid(), name, aliases });
+  }
+  t.roster = out;
+}
+function applyUnmatched(t, n, val) {
+  const ctx = buildCtx(t); const u = ctx.unmatched.get(n); if (!u || !val) return;
+  if (val === '__ignore') t.ignored[n] = true;
+  else if (val === '__add') t.roster.push({ id: rid(), name: u.name, aliases: [] });
+  else { const s = t.roster.find(x => x.id === val); if (s) { s.aliases = s.aliases || []; if (!s.aliases.some(a => norm(a) === n)) s.aliases.push(u.name); } }
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button, [data-cell], [data-tab]'); if (!b) return;
+  const t = trip(); const d = b.dataset;
+  if (d.tab) { S.tab = d.tab; save(); render(); window.scrollTo(0, 0); return; }
+  if (d.cell) { const [fid, sid] = d.cell.split('|'); openCell(fid, sid); return; }
+  if (d.zoom) { e.preventDefault(); openZoom(d.zoom); return; }
+  if (d.confirm) { const p = t.pages[d.confirm]; if (p) { p.confirmed = true; const f = t.forms.find(x => x.id === p.formId); const fp = findPage(d.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } guessAll(); render(); return; }
+  if (d.unconfirm) { const p = t.pages[d.unconfirm]; if (p) { p.confirmed = false; p.kindSet = false; } guessAll(); render(); return; }
+  if (d.ocr) {
+    b.disabled = true; b.textContent = 'Reading…';
+    try { await ocrPage(d.ocr); guessAll(); toast('Text read'); } catch (err) { toast(err.message || 'Could not read text', 4000); }
+    render(); return;
+  }
+  if (d.rmfile) { const i = SES.files.findIndex(f => f.id === d.rmfile); if (i >= 0) { SES.files[i].pages.forEach(p => p.thumb && p.thumb.startsWith('blob:') && URL.revokeObjectURL(p.thumb)); try { SES.files[i].pdf?.destroy(); } catch (_) { } SES.files.splice(i, 1); } render(); return; }
+  if (d.unmapply) { const sel = document.querySelector(`select[data-unm="${CSS.escape(d.unmapply)}"]`); if (!sel?.value) { toast('Choose who this is first'); return; } applyUnmatched(t, d.unmapply, sel.value); save(); guessAll(); render(); return; }
+  if (d.unignore) { delete t.ignored[d.unignore]; save(); render(); return; }
+  if (d.cleartitles) { const f = t.forms.find(x => x.id === d.cleartitles); if (f) f.titles = []; save(); render(); return; }
+  if (d.formmove) { const [id, dir] = d.formmove.split('|'); const i = t.forms.findIndex(f => f.id === id); const j = i + +dir; if (j >= 0 && j < t.forms.length) { [t.forms[i], t.forms[j]] = [t.forms[j], t.forms[i]]; save(); render(); } return; }
+  if (d.formdel) { const f = t.forms.find(x => x.id === d.formdel); if (f && confirm(`Delete the form “${f.name}”? Its results for this trip are removed.`)) { t.forms = t.forms.filter(x => x.id !== f.id); delete t.reports[f.id]; delete t.sd[f.id]; for (const [h, p] of Object.entries(t.pages)) if (p.formId === f.id) delete t.pages[h]; SES.files.forEach(fl => { if (fl.formId === f.id) fl.formId = ''; }); save(); render(); } return; }
+  if (d.cellsave) {
+    const [fid, sid] = d.cellsave.split('|'); const sd = sdGet(t, fid, sid, true);
+    sd.override = document.querySelector('#dlg input[name=ov]:checked')?.value || '';
+    sd.note = $('#cNote')?.value.trim() || '';
+    if ($('#cCarrier')) sd.carrier = $('#cCarrier').value.trim();
+    if ($('#cMember')) sd.memberId = $('#cMember').value.trim();
+    document.querySelectorAll('#dlg input[data-sig]').forEach(x => { sd.sigs = sd.sigs || {}; sd.sigs[x.dataset.sig] = x.checked; });
+    save(); render(); return;
+  }
+  switch (d.act) {
+    case 'newTrip': newTripDialog(); break;
+    case 'createTrip': { const name = $('#ntName').value.trim() || 'New trip'; const tpl = $('#ntTpl').value; newTrip(name, tpl === 'blank' ? 'blank' : 'std', tpl.startsWith('copy:') ? tpl.slice(5) : null); SES.files = []; render(); break; }
+    case 'saveRoster': rosterFromText(t, $('#rosterTxt').value); save(); guessAll(); render(); toast('Roster saved: ' + t.roster.length + ' students'); break;
+    case 'addFromReports': { const ctx = buildCtx(t); for (const [, u] of ctx.unmatched) t.roster.push({ id: rid(), name: u.name, aliases: [] }); save(); guessAll(); render(); break; }
+    case 'unmAll': { document.querySelectorAll('select[data-unm]').forEach(s => { if (s.value) applyUnmatched(t, s.dataset.unm, s.value); }); save(); guessAll(); render(); break; }
+    case 'renameTrip': t.name = $('#tripName').value.trim() || t.name; save(); render(); toast('Saved'); break;
+    case 'deleteTrip': if (confirm(`Delete the trip “${t.name}” from this browser? Download a backup first if you might need it.`)) { S.trips = S.trips.filter(x => x.id !== t.id); S.active = S.trips[0]?.id || null; SES.files = []; save(); render(); } break;
+    case 'addForm': t.forms.push({ id: rid(), name: 'New form', type: 'report', col: '', required: 2, insurance: false, titles: [] }); save(); render(); break;
+    case 'confirmShown': { document.querySelectorAll('[data-confirm]').forEach(x => { const p = t.pages[x.dataset.confirm]; if (p) { p.confirmed = true; const f = t.forms.find(y => y.id === p.formId); const fp = findPage(x.dataset.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } }); save(); guessAll(); render(); break; }
+    case 'ocrAll': {
+      const hashes = [...document.querySelectorAll('[data-ocr]')].map(x => x.dataset.ocr).filter(h => !t.pages[h]?.ocr);
+      if (!hashes.length) { toast('Text already read on these pages'); break; }
+      SES.ocrBusy = true; SES.ocrCancel = false; render();
+      let i = 0;
+      try { for (const h of hashes) { if (SES.ocrCancel) break; i++; toast(`Reading text ${i} of ${hashes.length}…`, 60000); await ocrPage(h); } guessAll(); toast('Finished reading text'); }
+      catch (err) { toast(err.message || 'Could not read text', 4000); }
+      SES.ocrBusy = false; render(); break;
+    }
+    case 'ocrStop': SES.ocrCancel = true; toast('Stopping after this page…'); break;
+    case 'autoStop': SES.autoOcr.stop = true; toast('Stopping after this card…'); break;
+    case 'print': printDialog(); break;
+    case 'doPrint': doPrint({ grid: $('#pGrid')?.checked, miss: $('#pMiss')?.checked, ins: $('#pIns')?.checked, mask: $('#pMask')?.checked }); break;
+    case 'copyEmails': { const ctx = buildCtx(t); const forms = SES.missForm ? t.forms.filter(f => f.id === SES.missForm) : t.forms; const em = new Set(); for (const s of t.roster) if (forms.some(f => { const x = status(t, ctx, f, s.id).s; return x === 'bad' || (SES.missReview && x === 'warn'); })) (ctx.parents[s.id] || []).forEach(p => p.email && em.add(p.email)); copyText([...em].join(', ')); break; }
+    case 'copyMissing': copyText(missingText(t, buildCtx(t))); break;
+    case 'copyScript': copyText($('#scriptOut').value); break;
+    case 'csv': download(t.name.replace(/[^\w\- ]+/g, '') + ' status ' + today() + '.csv', csvOut(t, buildCtx(t), $('#csvIns')?.checked), 'text/csv'); break;
+    case 'backupAll': download('trip-docs-backup-' + today() + '.json', JSON.stringify({ app: 'tripdocs', v: 1, saved: Date.now(), trips: S.trips }), 'application/json'); break;
+    case 'backupOne': download('trip-docs-' + t.name.replace(/[^\w\- ]+/g, '') + '-' + today() + '.json', JSON.stringify({ app: 'tripdocs', v: 1, saved: Date.now(), trips: [t] }), 'application/json'); break;
+  }
+});
+document.addEventListener('change', async e => {
+  const el = e.target; const t = trip(); const d = el.dataset;
+  if (el.id === 'tripSel') { S.active = el.value; SES.files = []; save(); render(); return; }
+  if (el.id === 'fileIn') { await addFiles(el.files); el.value = ''; return; }
+  if (el.id === 'themeSel') { S.theme = el.value; applyTheme(); save(); return; }
+  if (el.id === 'restoreIn') {
+    const f = el.files[0]; el.value = ''; if (!f) return;
+    try { const j = JSON.parse(await f.text()); if (!Array.isArray(j.trips)) throw new Error('Not a Trip Docs backup');
+      let added = 0, replaced = 0; for (const tr of j.trips) { if (!tr.id || !Array.isArray(tr.roster)) continue; const i = S.trips.findIndex(x => x.id === tr.id); if (i >= 0) { S.trips[i] = tr; replaced++; } else { S.trips.push(tr); added++; } }
+      if (!S.active && S.trips[0]) S.active = S.trips[0].id; save(); render(); toast(`Restored: ${added} added, ${replaced} replaced`);
+    } catch (err) { toast('Could not restore: ' + err.message, 4000); }
+    return;
+  }
+  if (!t) return;
+  if (d.filefrm) { const fl = SES.files.find(x => x.id === d.filefrm); if (fl) { fl.formId = el.value; if (fl.formId) applyReport(t, fl); guessAll(); render(); } return; }
+  if (d.pg) { const p = t.pages[d.pg] || (t.pages[d.pg] = {}); p[d.f] = el.value || null; if (d.f === 'kind') p.kindSet = true; p.confirmed = true; const f = t.forms.find(x => x.id === p.formId); const fp = findPage(d.pg); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); guessAll(); render(); return; }
+  if (d.sd) { const sd = sdGet(t, d.fid, d.sid, true); sd[d.sd] = el.value.trim(); save(); return; }
+  if (d.sig && !el.closest('dialog')) { const sd = sdGet(t, d.fid, d.sid, true); sd.sigs = sd.sigs || {}; sd.sigs[d.sig] = el.checked; save(); render(); return; }
+  if (d.review) { if (d.review === 'form') { SES.reviewForm = el.value; SES.reviewFile = ''; } if (d.review === 'file') SES.reviewFile = el.value; if (d.review === 'show') SES.reviewShow = el.value; render(); return; }
+  if (d.miss) { if (d.miss === 'form') SES.missForm = el.value; else SES.missReview = el.checked; render(); return; }
+  if (d.form) { const f = t.forms.find(x => x.id === d.form); if (!f) return; const k = d.k; f[k] = el.type === 'checkbox' ? el.checked : k === 'required' ? Math.max(1, +el.value || 2) : k === 'col' ? el.value.trim().toUpperCase() : el.value; save(); if (k === 'type' || k === 'insurance') render(); return; }
+  if (d.sheet) { t.sheet[d.sheet] = el.type === 'number' ? +el.value : el.value.trim(); save(); const so = $('#scriptOut'); if (so) so.value = genScript(t, buildCtx(t)); return; }
+});
+// drag & drop
+document.addEventListener('dragover', e => { const z = e.target.closest?.('#drop'); if (z) { e.preventDefault(); z.classList.add('over'); } });
+document.addEventListener('dragleave', e => { const z = e.target.closest?.('#drop'); if (z) z.classList.remove('over'); });
+document.addEventListener('drop', e => { const z = e.target.closest?.('#drop'); if (!z) { if (e.dataTransfer?.files?.length) e.preventDefault(); return; } e.preventDefault(); z.classList.remove('over'); addFiles(e.dataTransfer.files); });
+window.addEventListener('beforeunload', e => { if (SES.files.some(f => f.status === 'reading' || f.status === 'thumbs') || SES.ocrBusy) { e.preventDefault(); e.returnValue = ''; } });
+
+function applyTheme() { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; }
+applyTheme();
+if (!S.trips.find(t => t.id === S.active)) S.active = S.trips[0]?.id || null;
+render();
+</script>
+</body>
+</html>
