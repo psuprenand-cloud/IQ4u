@@ -544,8 +544,13 @@ function guessAll(keep = false) {
     const rr = t.reports[fid];
     if (rr?.porder?.length) { order = rr.porder.map(k => ctx.pmap[fid]?.[k]).filter(Boolean); order = order.filter((s, i) => order.indexOf(s) === i); } // signed forms follow the parent order
     if (!order.length) order = orderOf(fid);
+    const ownOrder = order.length > 0;
     if (!order.length) for (const of of t.forms) { const o = orderOf(of.id); if (o.length > order.length) order = o; }
     if (!order.length) order = t.roster.map(s => s.id);
+    // One page per family: if the signed pages and the students who turned it in are the same count, pair them in order.
+    { const s2 = new Set(); let k = 0;
+      for (const fl of files) for (const pg of fl.pages) { pg.seqIdx = null; if (!pg.photo || !pg.hash || s2.has(pg.hash) || pg.blank || (pg.typed && f.type === 'signatures')) continue; s2.add(pg.hash); const d0 = t.pages[pg.hash]; if (d0?.kind === 'ignore' && d0.kindSet) continue; pg.seqIdx = k++; }
+      var oneToOne = ownOrder && f.type !== 'photo' && k > 1 && k === order.length; }
     const seen = new Set();
     let prev = null, ptr = -1, prevCap, prevBase = null, pos = 0, prevDims = '';
     for (const fl of files) {
@@ -565,7 +570,7 @@ function guessAll(keep = false) {
         const d = t.pages[pg.hash];
         if (keep && d && !d.confirmed && d.why && d.formId === fid) { // already guessed: leave it alone, just follow along
           if (d.kind === 'header') { if (interleaved) anchor = d.studentId; }
-          if (d.studentId && d.kind !== 'ignore') { prev = d.studentId; const i = order.indexOf(prev); if (i >= 0) ptr = i; }
+          if (d.studentId && !pg.blank) { prev = d.studentId; const i = order.indexOf(prev); if (i >= 0) ptr = i; }
           prevCap = d.kind === 'header' ? undefined : (pg.caption || null); prevBase = pg.caption ? pg.caption.replace(/\s*\d*\s*\.[a-z0-9]{2,5}\s*$/i, '').trim().toLowerCase() : null; prevDims = Math.round(pg.w) + 'x' + Math.round(pg.h);
           continue;
         }
@@ -590,7 +595,12 @@ function guessAll(keep = false) {
           // A page you reviewed counts for itself only; it doesn't move the guesses for other pages.
         } else {
           let sid = null, why = '';
-          if (anchor) { sid = anchor; why = 'follows the typed Chapperone page for this student'; }
+          const strong = oneToOne ? matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap) : null;
+          if (oneToOne && pg.seqIdx != null) {
+            if (strong && /student name|parent name/.test(strong.why) && strong.sid !== order[pg.seqIdx]) { sid = strong.sid; why = strong.why; }
+            else { sid = order[pg.seqIdx]; why = 'one page per family: page ' + (pg.seqIdx + 1) + ' of ' + order.length + ' matches turned-in student ' + (pg.seqIdx + 1); }
+          }
+          else if (anchor) { sid = anchor; why = 'follows the typed Chapperone page for this student'; }
           else {
             const m = matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap);
             if (m) { sid = m.sid; why = m.why; const i = order.indexOf(sid); if (i >= 0) ptr = i; }
@@ -701,8 +711,8 @@ async function makeThumb(fl, pg) {
   const fp = strHash(raw) + strHash(raw.split('').reverse().join(''));
   { // blank page = almost no dark pixels below the file-name caption
     const im = ctx.getImageData(0, 0, c.width, c.height).data; let dark = 0, tot = 0; const y0 = Math.floor(c.height * 0.05);
-    for (let y = y0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; tot++; if (im[i] + im[i + 1] + im[i + 2] < 450) dark++; }
-    pg.blank = tot > 0 && dark / tot < 0.002 && !norm(pg.text);
+    for (let y = y0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; tot++; if (im[i] + im[i + 1] + im[i + 2] < 660) dark++; }
+    pg.blank = tot > 0 && dark / tot < 0.001 && !norm(pg.text); // essentially pure white
   }
   pg.hash = Math.round(pg.w) + 'x' + Math.round(pg.h) + '|' + norm(pg.caption + ' ' + pg.text).slice(0, 80) + '|' + strHash(norm(pg.caption + ' ' + pg.text)) + '|' + fp;
   pg.thumb = await new Promise(r => c.toBlob(b => r(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', .7)), 'image/jpeg', 0.72));
