@@ -96,6 +96,8 @@ td.cell .note{font-size:10px;vertical-align:super}
 .pcard input[type=checkbox]{width:auto;min-height:0}
 .pcard .chk{display:flex;width:100%;align-items:center;margin:2px 0}
 .why{font-size:12px;color:var(--warn)}
+.cmp{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;display:flex;flex-direction:column;gap:3px;background:var(--panel)}
+.cmp-ok{border-left-color:var(--ok)} .cmp-close{border-left-color:var(--warn)} .cmp-bad{border-left-color:var(--bad)}
 .pcard.confirmed .why{color:var(--ok)}
 .miss{border-top:1px solid var(--line);padding:10px 0}
 .miss:first-child{border-top:0}
@@ -131,7 +133,13 @@ pre.ocr{white-space:pre-wrap;font-size:12px;background:var(--soft);padding:8px;b
   #printArea h2{font-size:13pt;margin:14pt 0 6pt}
   #printArea table{border-collapse:collapse;width:100%;font-size:9.5pt}
   #printArea th,#printArea td{border:1px solid #999;padding:3pt 4pt;text-align:center}
-  #printArea th:first-child,#printArea td:first-child{text-align:left}
+  #printArea, #printArea *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printArea th{background:#eef1f5}
+  #printArea .p-ok{background:#d4efdc;color:#11602f;font-weight:700}
+  #printArea .p-warn{background:#ffe9b3;color:#6b4500;font-weight:700}
+  #printArea .p-bad{background:#fbd5d0;color:#9a1d13;font-weight:700}
+  #printArea .plegend{margin:4pt 0 2pt} #printArea .plegend span{display:inline-block;padding:1pt 6pt;margin-right:6pt;border-radius:3pt}
+  #printArea th:first-child,#printArea td:first-child{text-align:left;white-space:nowrap}
   #printArea tr{break-inside:avoid}
   #printArea .pm{margin:0 0 6pt;break-inside:avoid}
 }
@@ -170,6 +178,8 @@ const rid = () => Math.random().toString(36).slice(2, 10);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/['’‘`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const strHash = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = (h * 33 + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+// Long pages: keep the start and the end (signature lines and dates are usually at the bottom).
+const keepEnds = (x, n = 2500) => x.length <= 2 * n ? x : x.slice(0, n) + '\n…\n' + x.slice(-n);
 const natSort = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 // Split files like "Report 41-60.pdf", "Report 60-75.pdf" sort by their page range.
 const rangeStart = n => { const m = String(n).match(/(\d+)\s*-\s*\d+\s*(?:\.pdf)?$/i); return m ? +m[1] : null; };
@@ -529,6 +539,57 @@ function guessKind(f, text, caption, nameFound) {
   }
   return 'front';
 }
+// Order in which Chapperone lists the students (and their uploaded pages) for a form.
+function formOrder(t, ctx, fid) {
+  const orderOf = id => { const r = t.reports[id]; let o = (r?.order || []).map(n => ctx.idx.resolve(r.entries[n]?.name || n)).filter(Boolean); return o.filter((s, i) => o.indexOf(s) === i); };
+  let order = [];
+  const rr = t.reports[fid];
+  if (rr?.porder?.length) { order = rr.porder.map(k => ctx.pmap[fid]?.[k]).filter(Boolean); order = order.filter((s, i) => order.indexOf(s) === i); } // signed forms follow the parent order
+  if (!order.length) order = orderOf(fid);
+  const own = order.length > 0;
+  if (!order.length) for (const of of t.forms) { const o = orderOf(of.id); if (o.length > order.length) order = o; }
+  if (!order.length) order = t.roster.map(s => s.id);
+  return { order, own };
+}
+
+/* ---------- date comparison (form date vs. Chapperone "completed" date) ---------- */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function toDay(y, m, d) { if (y < 100) y += 2000; if (m < 1 || m > 12 || d < 1 || d > 31) return null; const t = Date.UTC(y, m - 1, d); return isNaN(t) ? null : Math.round(t / 864e5); }
+function parseOneDate(str) { // "November 30, 2026 3:07 PM" -> day number
+  const m = String(str || '').match(/([A-Za-z]{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/); if (!m) return null;
+  const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); return mi < 0 ? null : toDay(+m[3], mi + 1, +m[2]);
+}
+function datesInText(text) { // dates written on the form (typed, or read from the photo)
+  const out = []; const T = String(text || '');
+  for (const m of T.matchAll(/(?<!\d)(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(20\d{2}|\d{2}(?!\d))/g)) { const d = toDay(+m[3], +m[1], +m[2]); if (d) out.push(d); }
+  for (const m of T.matchAll(/(?<![A-Za-z])([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})/g)) { const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (mi >= 0) { const d = toDay(+m[3], mi + 1, +m[2]); if (d) out.push(d); } }
+  for (const m of T.matchAll(/(?<!\d)(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(20\d{2})/g)) { const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mi >= 0) { const d = toDay(+m[3], mi + 1, +m[1]); if (d) out.push(d); } }
+  return out;
+}
+const dayStr = d => new Date(d * 864e5).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+// How many days before it was turned in the form was signed. Same day to a week before = match.
+function dateFit(formDays, doneDay) {
+  if (!formDays.length || doneDay == null) return null;
+  const near = formDays.filter(d => Math.abs(doneDay - d) < 400).sort((a, b) => Math.abs(doneDay - a) - Math.abs(doneDay - b))[0];
+  if (near == null) return null;
+  const gap = doneDay - near;
+  return { formDay: near, gap, level: gap >= -1 && gap <= 7 ? 'ok' : gap > 7 && gap <= 14 ? 'close' : 'bad' };
+}
+function doneDayOf(ctx, fid, sid) { const c = ctx.rep[fid]?.[sid]?.completed || []; for (const x of c) { const d = parseOneDate(x.date); if (d != null) return { day: d, by: x.name, raw: x.date }; } return null; }
+function compareInfo(t, ctx, f, pg, d) {
+  const sid = d.studentId; const order = formOrder(t, ctx, f.id).order;
+  const formDays = datesInText((pg.text || '') + '\n' + (d.ocr || ''));
+  const done = sid ? doneDayOf(ctx, f.id, sid) : null;
+  const fit = done ? dateFit(formDays, done.day) : null;
+  let alt = null;
+  if (sid && fit && fit.level !== 'ok') { // does a neighbor in Chapperone's order match better?
+    const i = order.indexOf(sid);
+    const better = order.map((x, j) => { if (x === sid || Math.abs(j - i) > 3) return null; const dd = doneDayOf(ctx, f.id, x); const ff = dd && dateFit(formDays, dd.day); return ff && ff.level === 'ok' ? { x, g: Math.abs(ff.gap) } : null; }).filter(Boolean).sort((a, b) => a.g - b.g);
+    if (better.length && (better.length === 1 || better[0].g < better[1].g)) alt = better[0].x; // the closest date wins
+  }
+  return { done, fit, formDays, alt };
+}
+
 // keep=true (after your own edits): pages that already have a guess keep it. Your corrections apply only to the page you changed.
 function guessAll(keep = false) {
   const t = trip(); if (!t) return;
@@ -538,15 +599,7 @@ function guessAll(keep = false) {
   for (const [fid, files] of Object.entries(groups)) {
     const f = t.forms.find(x => x.id === fid); if (!f) continue;
     files.sort(fileSort);
-    // Student order: this form's report, otherwise another report (Chapperone lists students in the same order), otherwise the roster.
-    const orderOf = id => { const r = t.reports[id]; let o = (r?.order || []).map(n => ctx.idx.resolve(r.entries[n]?.name || n)).filter(Boolean); return o.filter((s, i) => o.indexOf(s) === i); };
-    let order = [];
-    const rr = t.reports[fid];
-    if (rr?.porder?.length) { order = rr.porder.map(k => ctx.pmap[fid]?.[k]).filter(Boolean); order = order.filter((s, i) => order.indexOf(s) === i); } // signed forms follow the parent order
-    if (!order.length) order = orderOf(fid);
-    const ownOrder = order.length > 0;
-    if (!order.length) for (const of of t.forms) { const o = orderOf(of.id); if (o.length > order.length) order = o; }
-    if (!order.length) order = t.roster.map(s => s.id);
+    let { order, own: ownOrder } = formOrder(t, ctx, fid);
     // One page per family: if the signed pages and the students who turned it in are the same count, pair them in order.
     { const s2 = new Set(); let k = 0;
       for (const fl of files) for (const pg of fl.pages) { pg.seqIdx = null; if (!pg.photo || !pg.hash || s2.has(pg.hash) || pg.blank || (pg.typed && f.type === 'signatures')) continue; s2.add(pg.hash); const d0 = t.pages[pg.hash]; if (d0?.kind === 'ignore' && d0.kindSet) continue; pg.seqIdx = k++; }
@@ -665,7 +718,7 @@ async function readFile(fl) {
       } else {
         let caption = '', rest = lines;
         if (lines.length && CAPTION_RE.test(lines[0]) && lines[0].length < 140) { caption = lines[0]; rest = lines.slice(1); }
-        fl.pages.push({ num: p, photo: true, caption, text: rest.join('\n').slice(0, 3000), w: vp.width, h: vp.height });
+        fl.pages.push({ num: p, photo: true, caption, text: keepEnds(rest.join('\n')), w: vp.width, h: vp.height });
       }
       page.cleanup();
       fl.progress = p / pdf.numPages * 0.3; if (p % 5 === 0) renderFilesOnly();
@@ -792,7 +845,7 @@ async function ocrPage(hash) {
   }
   const text = best.text.slice(0, 2500);
   const d = t.pages[hash] || (t.pages[hash] = {});
-  d.ocr = text;
+  d.ocr = keepEnds(best.text, 2000);
   const form = t.forms.find(x => x.id === d.formId);
   if (form?.insurance && d.studentId && d.kind !== 'back') fillInsurance(t, form.id, d.studentId, (f.pg.text || '') + '\n' + text);
   save();
@@ -937,7 +990,16 @@ function reviewHTML(t, ctx) {
     const sid = d.studentId || '';
     let extra = '';
     if (sid && f.insurance && d.kind === 'front') { const sd = sdGet(t, f.id, sid, false) || {}; extra = `<label class="f">Insurance company<input data-sd="carrier" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input data-sd="memberId" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.memberId || '')}"></label>`; }
-    if (sid && f.type === 'signatures') extra = sigBoxes(t, ctx, f, sid, pg.hash);
+    if (!f.insurance && d.kind !== 'header') {
+      const ci = compareInfo(t, ctx, f, pg, d); const nm = id => t.roster.find(s => s.id === id)?.name || '';
+      const lv = ci.fit ? ci.fit.level : 'none';
+      extra += `<div class="cmp cmp-${lv}"><div class="muted small">Chapperone record for this page</div>
+        ${sid ? `<div><b>${esc(nm(sid))}</b>${ci.done ? ` · turned in by ${esc(ci.done.by)} on ${esc(dayStr(ci.done.day))}` : ' · no turned-in date on the report'}</div>` : '<div>No student</div>'}
+        <div>Date written on form: <b>${ci.fit ? esc(dayStr(ci.fit.formDay)) : ci.formDays.length ? esc(dayStr(ci.formDays[0])) : 'not found'}</b></div>
+        <div>${lv === 'ok' ? `<span class="pill ok">Dates match${ci.fit.gap > 0 ? ` (signed ${ci.fit.gap} day${ci.fit.gap > 1 ? 's' : ''} before)` : ''}</span>` : lv === 'close' ? `<span class="pill warn">Signed ${ci.fit.gap} days before turning in: please check</span>` : lv === 'bad' ? `<span class="pill bad">Dates don't match: check this one</span>` : `<span class="pill na">No date to compare${pg.text || d.ocr ? '' : ' (use Read text)'}</span>`}</div>
+        ${ci.alt ? `<button class="link" data-switch="${esc(pg.hash)}|${ci.alt}">Date matches ${esc(nm(ci.alt))} instead: switch</button>` : ''}</div>`;
+    }
+    if (sid && f.type === 'signatures') extra += sigBoxes(t, ctx, f, sid, pg.hash);
     return `<div class="pcard ${d.confirmed ? 'confirmed' : ''} ${['ignore', 'back', 'header'].includes(d.kind) && !d.confirmed ? 'ignored' : ''}">
       ${d.confirmed ? '<div class="done">✓ Reviewed</div>' : ['ignore', 'back', 'header'].includes(d.kind) ? '<div class="aside">Set aside: no review needed</div>' : ''}
       <button class="thumb" data-zoom="${esc(pg.hash)}" aria-label="Enlarge page">${pg.thumb ? `<img src="${pg.thumb}" alt="Page ${pg.num}">` : '…'}</button>
@@ -953,12 +1015,12 @@ function reviewHTML(t, ctx) {
     <div class="row spread"><h2>Review photo pages</h2><span class="small muted">${done} confirmed · ${backs} set aside · ${total - done - backs > 0 ? total - done - backs : 0} to check</span></div>
     ${!f.insurance && SES.autoOcr.running ? `<div class="notice info small">Reading the forms on this device to find names: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button></div>` : ''}
     ${f.insurance ? `<div class="notice info small">Card backs have no student information, so they are set aside automatically and don't need checking. ${SES.autoOcr.running ? `Reading cards on this device to find the backs: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : SES.autoOcr.total ? 'Finished reading cards.' : ''} If a front was set aside by mistake, choose “Set aside” above and change it to Front.</div>` : ''}
-    <p class="small muted">Each page has a best guess. Fix the student or page type if needed, then confirm. Changing a box counts as confirming, and the box turns green and stays where it is. Typed Chapperone pages are skipped, but they tell the app whose signed pages come next. Correcting a page changes only that page. “Read text” reads the photo on this device to find names and member IDs, and takes a few seconds per page.</p>
+    <p class="small muted">Each page has a best guess. Fix the student or page type if needed, then confirm. Changing a box counts as confirming, and the box turns green and stays where it is. Typed Chapperone pages are skipped, but they tell the app whose signed pages come next. Correcting a page changes only that page. For signed forms, each card compares the date written on the form with the day Chapperone says it was turned in. “Read text” reads the photo on this device to find names and member IDs, and takes a few seconds per page.</p>
     <div class="row" style="margin-bottom:12px">
       ${formIds.length > 1 ? `<select data-review="form">${formIds.map(id => `<option value="${id}" ${id === f.id ? 'selected' : ''}>${esc(t.forms.find(x => x.id === id)?.name)}</option>`).join('')}</select>` : `<strong>${esc(f.name)}</strong>`}
       <select data-review="file"><option value="">All files</option>${files.map(fl => `<option value="${fl.id}" ${fl.id === SES.reviewFile ? 'selected' : ''}>${esc(fl.name)}</option>`).join('')}</select>
       <select data-review="show"><option value="todo" ${SES.reviewShow === 'todo' ? 'selected' : ''}>Not confirmed yet</option><option value="backs" ${SES.reviewShow === 'backs' ? 'selected' : ''}>Set aside (card backs, ignored)</option><option value="all" ${SES.reviewShow === 'all' ? 'selected' : ''}>All pages</option></select>
-       <button data-act="hideReviewed">Hide reviewed</button><button data-act="confirmShown" ${items.some(i => !i.d.confirmed) ? '' : 'disabled'}>Confirm all shown</button>
+       <button data-act="hideReviewed">Hide reviewed</button>${!f.insurance ? `<button data-act="confirmDates">Confirm all where dates match</button>` : ''}<button data-act="confirmShown" ${items.some(i => !i.d.confirmed) ? '' : 'disabled'}>Confirm all shown</button>
       <button data-act="ocrAll" ${SES.ocrBusy ? 'disabled' : ''}>${SES.ocrBusy ? 'Reading…' : 'Read text on shown pages'}</button>
       ${SES.ocrBusy ? '<button data-act="ocrStop">Stop</button>' : ''}
     </div>
@@ -1224,12 +1286,13 @@ function printDialog() {
   <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-act="doPrint">Print</button></div></form>`;
   dlg.showModal();
 }
+const PC = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad' };
 function doPrint(opt) {
   const t = trip(), ctx = buildCtx(t);
-  let h = `<h1>${esc(t.name)}: document summary</h1><div>Printed ${esc(new Date().toLocaleString())} · ${t.roster.length} students · ✓ complete, ? needs review, ✗ missing</div>`;
+  let h = `<h1>${esc(t.name)}: document summary</h1><div>Printed ${esc(new Date().toLocaleString())} · ${t.roster.length} students </div><div class="plegend"><span class="p-ok">✓ Complete</span> <span class="p-warn">? Needs review</span> <span class="p-bad">✗ Missing</span></div>`;
   if (opt.grid) {
     h += `<h2>Status</h2><table><thead><tr><th>Student</th>${t.forms.map(f => `<th>${esc(f.name)}</th>`).join('')}<th>All</th></tr></thead><tbody>`;
-    for (const s of t.roster) { const st = t.forms.map(f => status(t, ctx, f, s.id)); h += `<tr><td>${esc(s.name)}</td>${st.map(x => `<td>${SYM[x.s]}</td>`).join('')}<td>${st.every(x => x.s === 'ok') ? '✓' : ''}</td></tr>`; }
+    for (const s of t.roster) { const st = t.forms.map(f => status(t, ctx, f, s.id)); h += `<tr><td>${esc(s.name)}</td>${st.map(x => `<td class="${PC[x.s]}">${SYM[x.s]}</td>`).join('')}<td class="${st.every(x => x.s === 'ok') ? 'p-ok' : ''}">${st.every(x => x.s === 'ok') ? '✓' : ''}</td></tr>`; }
     h += `</tbody><tfoot><tr><td><b>Complete</b></td>${t.forms.map(f => `<td><b>${t.roster.filter(s => status(t, ctx, f, s.id).s === 'ok').length}</b></td>`).join('')}<td></td></tr></tfoot></table>`;
   }
   if (opt.miss) {
@@ -1246,7 +1309,7 @@ function doPrint(opt) {
   if (opt.ins) {
     for (const f of t.forms.filter(x => x.insurance)) {
       h += `<h2>${esc(f.name)}</h2><table><thead><tr><th>Student</th><th>Insurance company</th><th>Member ID</th><th>Status</th></tr></thead><tbody>`;
-      for (const s of t.roster) { const sd = sdGet(t, f.id, s.id, false) || {}; let id = sd.memberId || ''; if (opt.mask && id.length > 4) id = '•••' + id.slice(-4); h += `<tr><td>${esc(s.name)}</td><td>${esc(sd.carrier || '')}</td><td>${esc(id)}</td><td>${SYM[status(t, ctx, f, s.id).s]}</td></tr>`; }
+      for (const s of t.roster) { const sd = sdGet(t, f.id, s.id, false) || {}; let id = sd.memberId || ''; if (opt.mask && id.length > 4) id = '•••' + id.slice(-4); h += `<tr><td>${esc(s.name)}</td><td>${esc(sd.carrier || '')}</td><td>${esc(id)}</td><td class="${PC[status(t, ctx, f, s.id).s]}">${SYM[status(t, ctx, f, s.id).s]}</td></tr>`; }
       h += '</tbody></table>';
     }
   }
@@ -1286,6 +1349,7 @@ document.addEventListener('click', async e => {
   if (d.cell) { const [fid, sid] = d.cell.split('|'); openCell(fid, sid); return; }
   if (d.zoom) { e.preventDefault(); openZoom(d.zoom); return; }
   if (d.confirm) { const p = t.pages[d.confirm]; /* only this page */ if (p) { p.confirmed = true; const f = t.forms.find(x => x.id === p.formId); const fp = findPage(d.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } guessAll(true); render(); return; }
+  if (d.switch) { const [h, sid] = d.switch.split('|'); const p = t.pages[h]; if (p) { p.studentId = sid; p.confirmed = true; p.why = 'switched by you (date match)'; } save(); render(); return; }
   if (d.unconfirm) { const p = t.pages[d.unconfirm]; if (p) { p.confirmed = false; p.kindSet = false; p.why = null; } guessAll(true); render(); return; }
   if (d.ocr) {
     b.disabled = true; b.textContent = 'Reading…';
@@ -1316,6 +1380,7 @@ document.addEventListener('click', async e => {
     case 'renameTrip': t.name = $('#tripName').value.trim() || t.name; save(); render(); toast('Saved'); break;
     case 'deleteTrip': if (confirm(`Delete the trip “${t.name}” from this browser? Download a backup first if you might need it.`)) { S.trips = S.trips.filter(x => x.id !== t.id); S.active = S.trips[0]?.id || null; SES.files = []; save(); render(); } break;
     case 'addForm': t.forms.push({ id: rid(), name: 'New form', type: 'report', col: '', required: 2, insurance: false, titles: [] }); save(); render(); break;
+    case 'confirmDates': { const ctx = buildCtx(t); let n = 0; document.querySelectorAll('[data-confirm]').forEach(x => { const h = x.dataset.confirm; const p = t.pages[h]; const fp = findPage(h); const f = t.forms.find(y => y.id === p?.formId); if (!p || !fp || !f) return; const ci = compareInfo(t, ctx, f, fp.pg, p); if (ci.fit?.level === 'ok') { p.confirmed = true; n++; } }); save(); render(); toast(n + ' page' + (n === 1 ? '' : 's') + ' confirmed'); break; }
     case 'hideReviewed': SES.shown.clear(); render(); window.scrollTo(0, 0); break;
     case 'confirmShown': { document.querySelectorAll('[data-confirm]').forEach(x => { const p = t.pages[x.dataset.confirm]; if (p) { p.confirmed = true; const f = t.forms.find(y => y.id === p.formId); const fp = findPage(x.dataset.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } }); save(); guessAll(true); render(); break; }
     case 'ocrAll': {
