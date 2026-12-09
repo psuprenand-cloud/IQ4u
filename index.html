@@ -634,7 +634,7 @@ function guessAll(keep = false) {
           else { const m = matchText(ni, pg.text || '', ''); if (m) sid = m.sid; else if (interleaved) { ptr = Math.min(ptr + 1, order.length - 1); sid = order[ptr] || null; } }
           if (sid) { const i = order.indexOf(sid); if (i >= 0) ptr = i; }
           if (interleaved) { anchor = sid; prev = sid; }
-          t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind: 'header', file: fl.name, page: pg.num, caption: '' };
+          t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind: 'header', file: fl.name, page: pg.num, caption: '', legacy: pg.legacy };
           prevCap = undefined; prevBase = null;
           continue;
         }
@@ -662,7 +662,7 @@ function guessAll(keep = false) {
           }
           const cardText = (pg.text || '') + '\n' + (d?.ocr || '');
           const kind = d?.kindSet ? d.kind : pg.blank ? 'ignore' : guessKind(f, cardText, cap, !!matchText(ni, cardText, '')); // only a name printed on the card means front
-          t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind, confirmed: false, file: fl.name, page: pg.num, caption: cap };
+          t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind, confirmed: false, file: fl.name, page: pg.num, caption: cap, legacy: pg.legacy };
           if (f.insurance && sid && kind === 'front' && norm(cardText).length > 25) fillInsurance(t, fid, sid, cardText);
           prev = sid;
         }
@@ -736,6 +736,22 @@ async function readFile(fl) {
     }
     // Two look-alike pages inside one file are still different pages: number repeats.
     const cnt = {}; for (const pg of photos) { const k = pg.hash; cnt[k] = (cnt[k] || 0) + 1; if (cnt[k] > 1) pg.hash = k + '#' + cnt[k]; }
+    // Carry over reviews saved under an older fingerprint (earlier app version, or Chapperone re-saving the same photo).
+    { const lc = {}; photos.forEach(p => { if (p.legacy) lc[p.legacy] = (lc[p.legacy] || 0) + 1; });
+      const byLegacy = {}; for (const [k, d] of Object.entries(t.pages)) if (d && d.legacy) (byLegacy[d.legacy] = byLegacy[d.legacy] || []).push(k);
+      let moved = 0;
+      for (const pg of photos) {
+        if (!pg.legacy || t.pages[pg.hash] || lc[pg.legacy] !== 1) continue;
+        let src = null;
+        if (t.pages[pg.legacy]) src = pg.legacy;
+        else if ((byLegacy[pg.legacy] || []).length === 1) src = byLegacy[pg.legacy][0];
+        if (!src) continue;
+        t.pages[pg.hash] = { ...t.pages[src], legacy: pg.legacy, file: fl.name, page: pg.num };
+        if (src === pg.legacy) delete t.pages[src];
+        if (t.pages[pg.hash].confirmed) moved++;
+      }
+      for (const pg of photos) if (t.pages[pg.hash] && pg.legacy) t.pages[pg.hash].legacy = pg.legacy;
+      if (moved) { save(); toast(moved + ' page' + (moved === 1 ? '' : 's') + ' you reviewed before were recognized', 4000); } }
     fl.status = 'ready';
     if (fl.formId) guessAll();
     setTimeout(autoRead, 0);
@@ -762,6 +778,13 @@ async function makeThumb(fl, pg) {
   const px = sx.getImageData(0, 0, 48, 48).data; let raw = '';
   for (let i = 0; i < px.length; i += 4) raw += ((px[i] * 3 + px[i + 1] * 6 + px[i + 2]) / 10 >> 4).toString(16);
   const fp = strHash(raw) + strHash(raw.split('').reverse().join(''));
+  { // Older, coarser fingerprint (used by versions before Dec 7, 2026), so earlier reviews are still recognized.
+    const o = document.createElement('canvas'); o.width = 8; o.height = 8;
+    const ox = o.getContext('2d'); ox.drawImage(c, 0, 0, 8, 8);
+    const op = ox.getImageData(0, 0, 8, 8).data; let fp8 = '';
+    for (let i = 0; i < op.length; i += 4) fp8 += ((op[i] * 3 + op[i + 1] * 6 + op[i + 2]) / 10 >> 5).toString(8);
+    pg.legacy = Math.round(pg.w) + 'x' + Math.round(pg.h) + '|' + norm(pg.caption + ' ' + pg.text).slice(0, 80) + '|' + fp8;
+  }
   { // blank page = almost no dark pixels below the file-name caption
     const im = ctx.getImageData(0, 0, c.width, c.height).data; let dark = 0, tot = 0; const y0 = Math.floor(c.height * 0.05);
     for (let y = y0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; tot++; if (im[i] + im[i + 1] + im[i + 2] < 660) dark++; }
