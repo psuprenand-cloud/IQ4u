@@ -168,6 +168,10 @@ pre.ocr{white-space:pre-wrap;font-size:12px;background:var(--soft);padding:8px;b
   #printArea th:first-child,#printArea td:first-child{text-align:left;white-space:nowrap}
   #printArea tr{break-inside:avoid}
   #printArea .pm{margin:0 0 6pt;break-inside:avoid}
+  #printArea .docpage{break-before:page;break-inside:avoid;page-break-before:always}
+  #printArea .dochead{font-size:10pt;margin:0 0 6pt}
+  #printArea .dochead span{padding:0 4pt;border-radius:3pt}
+  #printArea .docpage img{display:block;max-width:100%;max-height:9.2in;margin:0 auto;object-fit:contain}
 }
 </style>
 </head>
@@ -649,6 +653,17 @@ function datesInText(text) { // dates written on the form (typed, or read from t
   for (const m of T.matchAll(/(?<!\d)(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(20\d{2})/g)) { const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mi >= 0) { const d = toDay(+m[3], mi + 1, +m[1]); if (d) out.push(d); } }
   return out;
 }
+// Dates for the signature check: skip birth, passport and expiry dates; prefer dates written right after a "Date:" label.
+function signatureDates(text) {
+  const T = String(text || ''); const sig = [], other = [];
+  const scan = (re, mk) => { for (const m of T.matchAll(re)) { const d = mk(m); if (!d) continue; const before = T.slice(Math.max(0, m.index - 45), m.index).toLowerCase();
+    if (/birth|dob|issu|expir|passport|valid|nacimiento|naissance/.test(before.slice(-30))) continue;
+    if (/date\s*[:.]?\s*[_\s]*$/.test(before) || /signature|signed|firma/.test(before)) sig.push(d); else other.push(d); } };
+  scan(/(?<!\d)(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(20\d{2}|\d{2}(?!\d))/g, m => toDay(+m[3], +m[1], +m[2]));
+  scan(/(?<![A-Za-z])([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})/g, m => { const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); return mi >= 0 ? toDay(+m[3], mi + 1, +m[2]) : null; });
+  scan(/(?<!\d)(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(20\d{2})/g, m => { const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); return mi >= 0 ? toDay(+m[3], mi + 1, +m[1]) : null; });
+  return sig.length ? sig : other;
+}
 const dayStr = d => new Date(d * 864e5).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 // How many days before it was turned in the form was signed. Same day to a week before = match.
 function dateFit(formDays, doneDay) {
@@ -661,7 +676,7 @@ function dateFit(formDays, doneDay) {
 function doneDayOf(ctx, fid, sid) { const c = ctx.rep[fid]?.[sid]?.completed || []; for (const x of c) { const d = parseOneDate(x.date); if (d != null) return { day: d, by: x.name, raw: x.date }; } return null; }
 function compareInfo(t, ctx, f, pg, d) {
   const sid = d.studentId; const order = formOrder(t, ctx, f.id).order;
-  const formDays = datesInText((pg.text || '') + '\n' + (d.ocr || ''));
+  const formDays = signatureDates((pg.text || '') + '\n' + (d.ocr || ''));
   const done = sid ? doneDayOf(ctx, f.id, sid) : null;
   const fit = done ? dateFit(formDays, done.day) : null;
   let alt = null;
@@ -1460,22 +1475,37 @@ function newTripDialog() {
 }
 
 /* ----- Print ----- */
+function packetPages(t, fid) { // confirmed pages for a form whose PDF is loaded now, grouped by student
+  const out = new Map(); let notLoaded = 0;
+  const loaded = new Set();
+  for (const fl of SES.files) for (const pg of fl.pages) if (pg.photo && pg.hash && !pg.dup) {
+    const d = t.pages[pg.hash]; if (!d || d.formId !== fid || !d.confirmed || !d.studentId || SET_ASIDE.includes(d.kind) || d.kind === 'other') continue;
+    loaded.add(pg.hash); (out.get(d.studentId) || out.set(d.studentId, []).get(d.studentId)).push({ fl, pg, d });
+  }
+  for (const [h, d] of Object.entries(t.pages)) if (d.formId === fid && d.confirmed && d.studentId && !SET_ASIDE.includes(d.kind) && d.kind !== 'other' && !loaded.has(h)) notLoaded++;
+  return { byStudent: out, notLoaded };
+}
 function printDialog() {
   const t = trip(); const hasIns = t.forms.some(f => f.insurance);
+  const docForms = t.forms.filter(f => f.type === 'photo' || f.type === 'signatures');
+  const loadedCount = f => [...packetPages(t, f.id).byStudent.values()].reduce((n, a) => n + a.length, 0);
   const dlg = $('#dlg');
   dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>Print or save as PDF</h2><button value="cancel" aria-label="Close">✕</button></div>
   <div class="db"><label class="chk"><input type="checkbox" id="pGrid" checked> Status table for every student</label><br>
   <label class="chk"><input type="checkbox" id="pMiss" checked> Still-missing list with parent contacts</label><br>
   ${hasIns ? `<label class="chk"><input type="checkbox" id="pIns"> Insurance companies and member IDs</label><br>
   <label class="chk" style="margin-left:24px"><input type="checkbox" id="pMask" checked> Show only the last 4 characters of member IDs</label>` : ''}
+  ${docForms.length ? `<h3>Approved documents</h3><label class="f">Add the pages you confirmed for
+    <select id="pDocs"><option value="">— none —</option>${docForms.map(f => `<option value="${f.id}">${esc(f.name)} (${loadedCount(f)} page${loadedCount(f) === 1 ? '' : 's'} ready)</option>`).join('')}</select></label>
+    <p class="small muted">One page per document, labeled with the student's name, in roster order, after a cover page listing who is included. It uses the PDFs loaded right now, so load them first. Uncheck the two boxes above if you only want the documents.</p>` : ''}
   <p class="small muted">In the print window, choose “Save as PDF” to keep a copy.</p></div>
   <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-act="doPrint">Print</button></div></form>`;
   dlg.showModal();
 }
 const PC = { ok: 'p-ok', warn: 'p-warn', bad: 'p-bad' };
-function doPrint(opt) {
+async function doPrint(opt) {
   const t = trip(), ctx = buildCtx(t);
-  let h = `<h1>${esc(t.name)}: document summary</h1><div>Printed ${esc(new Date().toLocaleString())} · ${t.roster.length} students </div><div class="plegend"><span class="p-ok">✓ Complete</span> <span class="p-warn">? Needs review</span> <span class="p-bad">✗ Missing</span></div>`;
+  let h = (opt.grid || opt.miss || opt.ins) ? `<h1>${esc(t.name)}: document summary</h1><div>Printed ${esc(new Date().toLocaleString())} · ${t.roster.length} students </div><div class="plegend"><span class="p-ok">✓ Complete</span> <span class="p-warn">? Needs review</span> <span class="p-bad">✗ Missing</span></div>` : '';
   if (opt.grid) {
     h += `<h2>Status</h2><table><thead><tr><th>Student</th>${t.forms.map(f => `<th>${esc(f.name)}</th>`).join('')}<th>All</th></tr></thead><tbody>`;
     for (const s of t.roster) { const st = t.forms.map(f => status(t, ctx, f, s.id)); h += `<tr><td>${esc(s.name)}</td>${st.map(x => `<td class="${PC[x.s]}">${SYM[x.s]}</td>`).join('')}<td class="${st.every(x => x.s === 'ok') ? 'p-ok' : ''}">${st.every(x => x.s === 'ok') ? '✓' : ''}</td></tr>`; }
@@ -1499,8 +1529,34 @@ function doPrint(opt) {
       h += '</tbody></table>';
     }
   }
+  if (opt.docs) h += await docPacketHTML(t, ctx, opt.docs, !!(opt.grid || opt.miss || opt.ins));
   $('#printArea').innerHTML = h;
   setTimeout(() => window.print(), 50);
+}
+async function docPacketHTML(t, ctx, fid, afterOther) {
+  const f = t.forms.find(x => x.id === fid); if (!f) return '';
+  const { byStudent, notLoaded } = packetPages(t, fid);
+  const students = t.roster.filter(s => byStudent.has(s.id));
+  const missing = t.roster.filter(s => !byStudent.has(s.id));
+  const total = students.reduce((n, s) => n + byStudent.get(s.id).length, 0);
+  let h = `<section class="${afterOther ? 'docpage' : ''}"><h1>${esc(t.name)}: ${esc(f.name)}</h1><div>Approved documents · printed ${esc(new Date().toLocaleString())} · ${students.length} student${students.length === 1 ? '' : 's'}, ${total} page${total === 1 ? '' : 's'}</div>
+    <h2>Included</h2><p>${students.map(s => esc(s.name) + ' (' + byStudent.get(s.id).length + ')').join(', ') || 'None yet: confirm pages in Review first.'}</p>
+    <h2>Not included</h2><p>${missing.map(s => { const st = status(t, ctx, f, s.id); return esc(s.name) + ' <small>(' + esc(st.why) + ')</small>'; }).join('; ') || 'Everyone is included.'}</p>
+    ${notLoaded ? `<p><b>Note:</b> ${notLoaded} confirmed page${notLoaded === 1 ? ' is' : 's are'} not in the PDFs loaded right now, so ${notLoaded === 1 ? 'it is' : 'they are'} not in this packet. Load all of this form's PDFs and print again to include ${notLoaded === 1 ? 'it' : 'them'}.</p>` : ''}</section>`;
+  let i = 0;
+  for (const s of students) {
+    const items = byStudent.get(s.id);
+    const st = status(t, ctx, f, s.id);
+    for (let k = 0; k < items.length; k++) {
+      const { fl, pg } = items[k]; i++;
+      toast(`Preparing page ${i} of ${total}…`, 60000);
+      let img = '';
+      try { const c = await renderLarge(fl, pg.num, 1500, 1950); img = `<img src="${c.toDataURL('image/jpeg', 0.82)}" alt="">`; } catch (e) { img = '<p>Could not show this page.</p>'; }
+      h += `<section class="docpage"><div class="dochead"><b>${esc(s.name)}</b> · ${esc(f.name)} · page ${k + 1} of ${items.length} · <span class="${PC[st.s]}">${SYM[st.s]} ${esc(st.why)}</span></div>${img}</section>`;
+    }
+  }
+  toast(total ? 'Packet ready' : 'No confirmed pages to print yet', 2500);
+  return h;
 }
 
 /* ============================================================
@@ -1588,7 +1644,7 @@ document.addEventListener('click', async e => {
     case 'ocrStop': SES.ocrCancel = true; toast('Stopping after this page…'); break;
     case 'autoStop': SES.autoOcr.stop = true; toast('Stopping after this card…'); break;
     case 'print': printDialog(); break;
-    case 'doPrint': doPrint({ grid: $('#pGrid')?.checked, miss: $('#pMiss')?.checked, ins: $('#pIns')?.checked, mask: $('#pMask')?.checked }); break;
+    case 'doPrint': doPrint({ grid: $('#pGrid')?.checked, miss: $('#pMiss')?.checked, ins: $('#pIns')?.checked, mask: $('#pMask')?.checked, docs: $('#pDocs')?.value || '' }); break;
     case 'copyEmails': { const ctx = buildCtx(t); const forms = SES.missForm ? t.forms.filter(f => f.id === SES.missForm) : t.forms; const em = new Set(); for (const s of t.roster) if (forms.some(f => { const x = status(t, ctx, f, s.id).s; return x === 'bad' || (SES.missReview && x === 'warn'); })) (ctx.parents[s.id] || []).forEach(p => p.email && em.add(p.email)); copyText([...em].join(', ')); break; }
     case 'copyMissing': copyText(missingText(t, buildCtx(t))); break;
     case 'copyScript': copyText($('#scriptOut').value); break;
