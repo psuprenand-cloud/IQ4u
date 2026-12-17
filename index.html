@@ -96,6 +96,30 @@ td.cell .note{font-size:10px;vertical-align:super}
 .pcard input[type=checkbox]{width:auto;min-height:0}
 .pcard .chk{display:flex;width:100%;align-items:center;margin:2px 0}
 .why{font-size:12px;color:var(--warn)}
+.groups{display:flex;flex-direction:column;gap:12px}
+.grp{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-wrap:wrap;gap:14px;background:var(--panel)}
+.grp.confirmed{background:var(--okbg);border-color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok)}
+.grp-pages{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;min-width:0;flex:0 1 auto}
+.grp-side{display:flex;flex-direction:column;gap:8px;min-width:260px;flex:1 1 280px;max-width:440px}
+.grp-side select,.grp-side input:not([type=checkbox]){width:100%}
+.grp-side input[type=checkbox]{width:auto;min-height:0}
+.grp-side .chk{display:flex;width:100%;align-items:center;margin:2px 0}
+.tile{flex:0 1 250px;width:250px;max-width:280px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--panel)}
+.tile .thumb{padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--soft);height:280px;display:flex;align-items:center;justify-content:center;width:100%}
+.tile .thumb img{max-width:100%;max-height:280px;display:block}
+.tile select{width:100%}
+.tile.aside{opacity:.7}
+.tile .meta{font-size:12px;color:var(--muted);word-break:break-word}
+.aside-note{font-size:12px;color:var(--muted);font-weight:600}
+.hint{font-size:12.5px;background:var(--warnbg);color:var(--warn);padding:6px 8px;border-radius:6px}
+details.more summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:2px 0}
+details.more[open]{display:flex;flex-direction:column;gap:6px}
+.done{font-weight:700;color:var(--ok);font-size:14px}
+dialog.wide{max-width:min(1500px,calc(100vw - 24px))}
+.side{display:flex;gap:12px;overflow-x:auto;align-items:flex-start}
+.side figure{margin:0;flex:1 1 0;min-width:320px}
+.side img{width:100%;display:block;border:1px solid var(--line);border-radius:6px}
+@media (max-width:760px){.grp-side{max-width:none;min-width:0}.tile{max-width:none}.side{flex-direction:column}.side figure{min-width:0}}
 .cmp{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;display:flex;flex-direction:column;gap:3px;background:var(--panel)}
 .cmp-ok{border-left-color:var(--ok)} .cmp-close{border-left-color:var(--warn)} .cmp-bad{border-left-color:var(--bad)}
 .pcard.confirmed .why{color:var(--ok)}
@@ -454,10 +478,26 @@ function parseReport(lines) {
   const turned = statusOrder.filter(n => entries.get(n)?.status === 'turned_in');
   return { title, due, entries: [...entries.values()], order: order.length ? order : turned, parents: [...pents.values()], porder };
 }
+function titleScore(n, formName) {
+  const st = new Set(norm(n).split(' ').filter(w => w.length > 2));
+  const ft = norm(formName).split(' ').filter(w => w.length > 2 && !['the', 'and', 'for', 'form'].includes(w));
+  return ft.length ? ft.filter(w => st.has(w)).length / ft.length : 0;
+}
+// A report title belongs to one form only. Fixes titles that ended up on two forms.
+function cleanTitles(t) {
+  const seen = new Map();
+  for (const f of t.forms) for (const x of f.titles || []) { const n = norm(x); (seen.get(n) || seen.set(n, []).get(n)).push(f); }
+  for (const [n, fs] of seen) if (fs.length > 1) {
+    const keep = fs.map(f => ({ f, sc: titleScore(n, f.name) })).sort((a, b) => b.sc - a.sc)[0].f;
+    for (const f of fs) if (f !== keep) f.titles = f.titles.filter(x => norm(x) !== n);
+  }
+}
 function matchForm(t, title, fileName) {
   const tryOne = s => {
     const n = norm(s); if (!n) return null;
-    for (const f of t.forms) if ((f.titles || []).some(x => norm(x) === n)) return f.id;
+    const learned = t.forms.filter(f => (f.titles || []).some(x => norm(x) === n));
+    if (learned.length === 1) return learned[0].id;
+    if (learned.length > 1) return learned.map(f => ({ id: f.id, sc: titleScore(n, f.name) })).sort((a, b) => b.sc - a.sc)[0].id; // same title learned twice: best name match wins
     const st = new Set(n.split(' ').filter(w => w.length > 2 && !['the', 'and', 'for', 'form', 'report', 'chapperone', 'chaperone', 'upload', 'photos'].includes(w)));
     let best = null, bs = 0, tie = false;
     for (const f of t.forms) {
@@ -470,6 +510,24 @@ function matchForm(t, title, fileName) {
   };
   return tryOne(title) || tryOne(String(fileName || '').replace(/\.pdf$/i, '').replace(/\d+\s*-\s*\d+\s*$/, ''));
 }
+// You switched a file to another form: take its report data and its pages along.
+function moveFile(t, fl, toFid) {
+  const from = fl.formId;
+  if (from && from !== toFid) {
+    const r = t.reports[from];
+    if (r) {
+      for (const [k, e] of Object.entries(r.entries || {})) if (e.src === fl.name) delete r.entries[k];
+      for (const [k, e] of Object.entries(r.pentries || {})) if (e.src === fl.name) delete r.pentries[k];
+      if (r.fileName === fl.name) { r.order = []; r.porder = []; }
+      if (!Object.keys(r.entries || {}).length && !Object.keys(r.pentries || {}).length) delete t.reports[from];
+    }
+    for (const pg of fl.pages) { const dd = pg.hash && t.pages[pg.hash]; if (dd && dd.formId === from && !dd.formSet) dd.formId = toFid || null; }
+    if (r && fl.parsed?.title) { const f0 = t.forms.find(x => x.id === from); if (f0?.titles) f0.titles = f0.titles.filter(x => norm(x) !== norm(fl.parsed.title)); }
+  }
+  fl.formId = toFid; fl.applied = false;
+  if (toFid) applyReport(t, fl);
+  save();
+}
 function applyReport(t, file) {
   const p = file.parsed; if (!p || !file.formId || (!p.entries.length && !(p.parents || []).length)) return;
   const r = t.reports[file.formId] || (t.reports[file.formId] = { entries: {}, order: [] });
@@ -477,18 +535,19 @@ function applyReport(t, file) {
   for (const e of p.parents || []) {
     const k = (e.email || '').toLowerCase() || 'n:' + norm(e.name), old = r.pentries[k];
     if (old && old.status === 'turned_in' && e.status !== 'turned_in') continue; // never downgrade
-    r.pentries[k] = { ...e, completed: e.completed.length ? e.completed : (old?.completed || []) };
+    r.pentries[k] = { ...e, src: file.name, completed: e.completed.length ? e.completed : (old?.completed || []) };
   }
   if ((p.porder || []).length) r.porder = p.porder;
   for (const e of p.entries) {
     const n = norm(e.name), old = r.entries[n];
     if (old && old.status === 'turned_in' && e.status !== 'turned_in') continue; // never downgrade
-    r.entries[n] = { ...e, completed: e.completed.length ? e.completed : (old?.completed || []) };
+    r.entries[n] = { ...e, src: file.name, completed: e.completed.length ? e.completed : (old?.completed || []) };
   }
   if (p.order.length) r.order = p.order;
   r.fileName = file.name; r.title = p.title; r.loadedAt = Date.now();
   const f = t.forms.find(x => x.id === file.formId);
   if (f && p.title && !(f.titles || []).some(x => norm(x) === norm(p.title))) (f.titles = f.titles || []).push(p.title);
+  if (p.title) for (const o of t.forms) if (o !== f && o.titles) o.titles = o.titles.filter(x => norm(x) !== norm(p.title)); // this title now belongs only to this form
   file.applied = true;
   save();
 }
@@ -621,6 +680,7 @@ function guessAll(keep = false) {
         if (seen.has(pg.hash)) { pg.dup = true; continue; } // same page in two overlapping files
         seen.add(pg.hash); pg.dup = false;
         const d = t.pages[pg.hash];
+        if (d && d.formSet && d.formId !== fid) continue; // you moved this page to another form
         if (keep && d && !d.confirmed && d.why && d.formId === fid) { // already guessed: leave it alone, just follow along
           if (d.kind === 'header') { if (interleaved) anchor = d.studentId; }
           if (d.studentId && !pg.blank) { prev = d.studentId; const i = order.indexOf(prev); if (i >= 0) ptr = i; }
@@ -646,6 +706,7 @@ function guessAll(keep = false) {
         pos = newGroup ? 0 : pos + 1;
         if (d && d.confirmed) {
           // A page you reviewed counts for itself only; it doesn't move the guesses for other pages.
+          if (!d.formSet && d.formId !== fid) { d.formId = fid; } // it follows its file to the right form
         } else {
           let sid = null, why = '';
           const strong = oneToOne ? matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap) : null;
@@ -898,7 +959,7 @@ async function autoRead() {
   while (q.length && !A.stop) {
     const h = q.shift();
     try { const p0 = trip()?.pages[h]; if (p0 && !p0.confirmed) p0.why = null; await ocrPage(h); }
-    catch (e) { A.failed = true; toast('Could not read card text (' + (e.message || 'offline?') + '). Backs will need to be marked by hand.', 6000); break; }
+    catch (e) { A.failed = true; toast('Could not read the page text (' + (e.message || 'offline?') + '). You can still review the pages by eye.', 6000); break; }
     A.done++; guessAll(true); softRender();
     if (!q.length) { q = autoReadQueue(); A.total = A.done + q.length; }
   }
@@ -975,7 +1036,7 @@ function uploadHTML(t) {
       <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden></label>
     <div class="files" id="files">${filesHTML(t)}</div>
   </div>
-  <div class="panel"><h2>Reports loaded for this trip</h2>${t.forms.map(f => { const r = t.reports[f.id]; return `<div class="row spread" style="border-top:1px solid var(--line);padding:6px 0"><span>${esc(f.name)}</span><span class="small muted">${r ? esc(r.fileName || '') + ' · ' + new Date(r.loadedAt).toLocaleString() : 'not loaded yet'}</span></div>`; }).join('')}</div>`;
+  <div class="panel"><h2>Reports loaded for this trip</h2>${t.forms.map(f => { const r = t.reports[f.id]; return `<div class="row spread" style="border-top:1px solid var(--line);padding:6px 0"><span>${esc(f.name)}</span><span class="small muted">${r ? esc(r.fileName || '') + ' · ' + new Date(r.loadedAt).toLocaleString() + ` · <button class="link" data-clearrep="${f.id}">Clear report data</button>` : 'not loaded yet'}</span></div>`; }).join('')}</div>`;
 }
 function filesHTML(t) {
   if (!SES.files.length) return '';
@@ -995,60 +1056,116 @@ function filesHTML(t) {
 function renderFilesOnly() { const el = $('#files'); const t = trip(); if (el && t) el.innerHTML = filesHTML(t); }
 
 /* ----- Review ----- */
+const SET_ASIDE = ['back', 'ignore', 'header'];
 function reviewHTML(t, ctx) {
-  const loaded = SES.files.filter(f => f.formId && f.pages.some(p => p.photo && p.hash));
-  if (!loaded.length) return `<div class="panel"><h2>Review photo pages</h2><p>No photo pages loaded in this session. <button class="link" data-tab="upload">Upload a PDF</button> with photos (for example the Medical Insurance Card report). Pages you confirmed before are still counted.</p></div>`;
-  const formIds = [...new Set(loaded.map(f => f.formId))];
+  const loaded = SES.files.filter(f => f.pages.some(p => p.photo && p.hash)).sort(fileSort);
+  // every loaded page, under the form it belongs to (a page you moved shows up under its new form)
+  const all = [];
+  for (const fl of loaded) for (const pg of fl.pages) if (pg.photo && pg.hash && !pg.dup) { const d = t.pages[pg.hash] || {}; const fid = d.formId || fl.formId; if (fid) all.push({ fl, pg, d, fid }); }
+  if (!all.length) return `<div class="panel"><h2>Review photo pages</h2><p>No photo pages loaded in this session. <button class="link" data-tab="upload">Upload a PDF</button> with photos (for example the Medical Insurance Card report). Pages you confirmed before are still counted.</p></div>`;
+  const formIds = t.forms.map(f => f.id).filter(id => all.some(x => x.fid === id));
   if (!formIds.includes(SES.reviewForm)) SES.reviewForm = formIds[0];
   const f = t.forms.find(x => x.id === SES.reviewForm);
-  const files = loaded.filter(x => x.formId === f.id).sort(fileSort);
-  const items = []; let backs = 0;
-  for (const fl of files) { if (SES.reviewFile && fl.id !== SES.reviewFile) continue; for (const pg of fl.pages) if (pg.photo && pg.hash && !pg.dup) { const d = t.pages[pg.hash] || {}; const setAside = ['back', 'ignore', 'header'].includes(d.kind); if (setAside) backs++; const keep = SES.shown.has(pg.hash); if (SES.reviewShow === 'todo' && !keep && (d.confirmed || setAside)) continue; if (SES.reviewShow === 'backs' && !setAside) continue; items.push({ fl, pg, d }); } }
-  items.forEach(i => SES.shown.add(i.pg.hash)); // cards stay in place until you leave this screen or change a filter
-  const total = files.reduce((n, fl) => n + fl.pages.filter(p => p.photo && p.hash && !p.dup).length, 0);
-  const done = files.reduce((n, fl) => n + fl.pages.filter(p => p.photo && p.hash && !p.dup && t.pages[p.hash]?.confirmed).length, 0);
+  const mine = all.filter(x => x.fid === f.id);
+  const files = [...new Set(mine.map(x => x.fl))];
+  const shownItems = mine.filter(x => !SES.reviewFile || x.fl.id === SES.reviewFile);
+  // Group a student's pages together (consecutive pages for the same student = one upload).
+  const groups = [];
+  for (const it of shownItems) { const g = groups[groups.length - 1]; const sid = it.d.studentId || ''; if (g && sid && g.sid === sid) g.items.push(it); else groups.push({ sid, items: [it] }); }
+  const needs = it => !it.d.confirmed && !SET_ASIDE.includes(it.d.kind);
+  const aside = it => SET_ASIDE.includes(it.d.kind) && !it.d.confirmed;
+  const visible = groups.filter(g => {
+    if (SES.reviewShow === 'all') return true;
+    if (SES.reviewShow === 'backs') return g.items.some(aside);
+    return g.items.some(needs) || g.items.some(it => SES.shown.has(it.pg.hash));
+  });
+  visible.forEach(g => g.items.forEach(it => SES.shown.add(it.pg.hash))); // panels stay in place until you leave this screen or change a filter
+  const total = mine.length, done = mine.filter(x => x.d.confirmed).length, backs = mine.filter(aside).length, todo = mine.filter(needs).length;
+  const nm = id => t.roster.find(s => s.id === id)?.name || '';
   const opts = sid => `<option value="">— not a student / unknown —</option>` + [...t.roster].sort((a, b) => natSort(a.name, b.name)).map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
-  const kinds = (f.type === 'photo' && f.insurance ? [['front', 'Front of card'], ['back', 'Back of card'], ['other', 'Other / not a card']] : [['document', 'Signed document / form page'], ['other', 'Other']]).concat([['header', 'Typed Chapperone page (not needed)'], ['ignore', 'Ignore (blank, duplicate)']]);
-  const cards = items.map(({ fl, pg, d }) => {
-    const sid = d.studentId || '';
-    let extra = '';
-    if (sid && f.insurance && d.kind === 'front') { const sd = sdGet(t, f.id, sid, false) || {}; extra = `<label class="f">Insurance company<input data-sd="carrier" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input data-sd="memberId" data-fid="${f.id}" data-sid="${sid}" value="${esc(sd.memberId || '')}"></label>`; }
-    if (!f.insurance && d.kind !== 'header') {
-      const ci = compareInfo(t, ctx, f, pg, d); const nm = id => t.roster.find(s => s.id === id)?.name || '';
-      const lv = ci.fit ? ci.fit.level : 'none';
-      extra += `<div class="cmp cmp-${lv}"><div class="muted small">Chapperone record for this page</div>
-        ${sid ? `<div><b>${esc(nm(sid))}</b>${ci.done ? ` · turned in by ${esc(ci.done.by)} on ${esc(dayStr(ci.done.day))}` : ' · no turned-in date on the report'}</div>` : '<div>No student</div>'}
-        <div>Date written on form: <b>${ci.fit ? esc(dayStr(ci.fit.formDay)) : ci.formDays.length ? esc(dayStr(ci.formDays[0])) : 'not found'}</b></div>
-        <div>${lv === 'ok' ? `<span class="pill ok">Dates match${ci.fit.gap > 0 ? ` (signed ${ci.fit.gap} day${ci.fit.gap > 1 ? 's' : ''} before)` : ''}</span>` : lv === 'close' ? `<span class="pill warn">Signed ${ci.fit.gap} days before turning in: please check</span>` : lv === 'bad' ? `<span class="pill bad">Dates don't match: check this one</span>` : `<span class="pill na">No date to compare${pg.text || d.ocr ? '' : ' (use Read text)'}</span>`}</div>
-        ${ci.alt ? `<button class="link" data-switch="${esc(pg.hash)}|${ci.alt}">Date matches ${esc(nm(ci.alt))} instead: switch</button>` : ''}</div>`;
-    }
-    if (sid && f.type === 'signatures') extra += sigBoxes(t, ctx, f, sid, pg.hash);
-    return `<div class="pcard ${d.confirmed ? 'confirmed' : ''} ${['ignore', 'back', 'header'].includes(d.kind) && !d.confirmed ? 'ignored' : ''}">
-      ${d.confirmed ? '<div class="done">✓ Reviewed</div>' : ['ignore', 'back', 'header'].includes(d.kind) ? '<div class="aside">Set aside: no review needed</div>' : ''}
-      <button class="thumb" data-zoom="${esc(pg.hash)}" aria-label="Enlarge page">${pg.thumb ? `<img src="${pg.thumb}" alt="Page ${pg.num}">` : '…'}</button>
+  const kinds = (f.type === 'photo' && f.insurance ? [['front', 'Front of card'], ['back', 'Back of card'], ['other', 'Other / not a card']] : [['document', 'Signed form page'], ['other', 'Other']]).concat([['header', 'Typed Chapperone page (not needed)'], ['ignore', 'Ignore (blank, duplicate)']]);
+  const formOpts = cur => t.forms.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  const tile = ({ fl, pg, d }) => {
+    const other = looksLikeForm(t, (pg.text || '') + '\n' + (d.ocr || ''), f.id);
+    return `<div class="tile ${d.confirmed ? 'confirmed' : ''} ${aside({ d }) ? 'aside' : ''}">
+      <button class="thumb" data-zoom="${esc(pg.hash)}" aria-label="Enlarge page ${pg.num}">${pg.thumb ? `<img src="${pg.thumb}" alt="Page ${pg.num}">` : '…'}</button>
       <div class="meta">${esc(fl.name.replace(/\.pdf$/i, ''))} · page ${pg.num}${pg.caption ? '<br>' + esc(pg.caption) : ''}</div>
-      <select data-pg="${esc(pg.hash)}" data-f="studentId" aria-label="Student">${opts(sid)}</select>
       <select data-pg="${esc(pg.hash)}" data-f="kind" aria-label="Page type">${kinds.map(([k, l]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <div class="why">${d.confirmed ? '✓ Reviewed by you' : d.kind === 'back' ? 'Back of card' : d.kind === 'header' ? 'Typed Chapperone page' : d.kind === 'ignore' ? 'Blank or duplicate' : esc(d.why || 'No guess')}</div>
-      ${extra}
-      <div class="row">${d.confirmed ? `<button data-unconfirm="${esc(pg.hash)}">Undo</button>` : `<button class="primary" data-confirm="${esc(pg.hash)}">✓ Confirm</button>`}<button data-ocr="${esc(pg.hash)}">Read text</button></div>
+      ${aside({ d }) ? `<div class="aside-note">${d.kind === 'back' ? 'Back of card: set aside' : d.kind === 'header' ? 'Typed Chapperone page: set aside' : 'Blank or duplicate: set aside'}</div>` : ''}
+      ${other ? `<div class="hint">This page looks like the <b>${esc(other.name)}</b> form. <button class="link" data-move="${esc(pg.hash)}" data-to="${other.id}">Move it there</button></div>` : ''}
+      ${d.formSet ? `<div class="aside-note">Moved here by you</div>` : ''}
+      <details class="more"><summary>This page only…</summary>
+        <label class="f">Student for this page<select data-pg="${esc(pg.hash)}" data-f="studentId">${opts(d.studentId || '')}</select></label>
+        <label class="f">Belongs to form<select data-pg="${esc(pg.hash)}" data-f="formId">${formOpts(f.id)}</select></label>
+        <button data-ocr="${esc(pg.hash)}">Read text</button>
+      </details>
+    </div>`;
+  };
+  const panels = visible.map(g => {
+    const hs = g.items.map(it => it.pg.hash).join(',');
+    const allDone = g.items.every(it => it.d.confirmed || SET_ASIDE.includes(it.d.kind)) && g.items.some(it => it.d.confirmed);
+    const first = g.items.find(needs) || g.items[0];
+    const n = g.items.length;
+    let extra = '';
+    if (g.sid && f.insurance && g.items.some(it => it.d.kind === 'front')) { const sd = sdGet(t, f.id, g.sid, false) || {}; extra += `<label class="f">Insurance company<input data-sd="carrier" data-fid="${f.id}" data-sid="${g.sid}" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input data-sd="memberId" data-fid="${f.id}" data-sid="${g.sid}" value="${esc(sd.memberId || '')}"></label>`; }
+    if (!f.insurance) {
+      const rank = { ok: 0, close: 1, bad: 2, none: 3 };
+      const cis = g.items.filter(it => it.d.kind !== 'header').map(it => compareInfo(t, ctx, f, it.pg, it.d));
+      const ci = cis.sort((a, b) => rank[a.fit ? a.fit.level : 'none'] - rank[b.fit ? b.fit.level : 'none'])[0];
+      if (ci) {
+        const lv = ci.fit ? ci.fit.level : 'none';
+        extra += `<div class="cmp cmp-${lv}"><div class="muted small">Chapperone record</div>
+          ${g.sid ? `<div><b>${esc(nm(g.sid))}</b>${ci.done ? ` · turned in by ${esc(ci.done.by)} on ${esc(dayStr(ci.done.day))}` : ' · no turned-in date on the report'}</div>` : '<div>No student</div>'}
+          <div>Date written on form: <b>${ci.fit ? esc(dayStr(ci.fit.formDay)) : ci.formDays.length ? esc(dayStr(ci.formDays[0])) : 'not found'}</b></div>
+          <div>${lv === 'ok' ? `<span class="pill ok">Dates match${ci.fit.gap > 0 ? ` (signed ${ci.fit.gap} day${ci.fit.gap > 1 ? 's' : ''} before)` : ''}</span>` : lv === 'close' ? `<span class="pill warn">Signed ${ci.fit.gap} days before turning in: please check</span>` : lv === 'bad' ? `<span class="pill bad">Dates don't match: check this one</span>` : `<span class="pill na">No date to compare</span>`}</div>
+          ${ci.alt ? `<button class="link" data-gswitch="${esc(hs)}" data-to="${ci.alt}">Date matches ${esc(nm(ci.alt))} instead: switch</button>` : ''}</div>`;
+      }
+    }
+    if (g.sid && f.type === 'signatures') extra += groupSigBoxes(t, ctx, f, g.sid, g.items.map(it => it.pg.hash));
+    return `<div class="grp ${allDone ? 'confirmed' : ''}">
+      <div class="grp-pages">${g.items.map(tile).join('')}</div>
+      <div class="grp-side">
+        ${allDone ? '<div class="done">✓ Reviewed</div>' : ''}
+        <label class="f">Student${n > 1 ? ` (all ${n} pages)` : ''}<select data-grp="${esc(hs)}" aria-label="Student">${opts(g.sid)}</select></label>
+        <div class="why">${allDone ? '✓ Reviewed by you' : esc(first.d.why || 'No guess')}</div>
+        ${extra}
+        <div class="row">${allDone ? `<button data-gunconfirm="${esc(hs)}">Undo</button>` : `<button class="primary" data-gconfirm="${esc(hs)}">✓ Confirm${n > 1 ? ` all ${n} pages` : ''}</button>`}${n > 1 ? `<button data-gzoom="${esc(hs)}">View side by side</button>` : ''}</div>
+      </div>
     </div>`;
   }).join('');
   return `<div class="panel">
-    <div class="row spread"><h2>Review photo pages</h2><span class="small muted">${done} confirmed · ${backs} set aside · ${total - done - backs > 0 ? total - done - backs : 0} to check</span></div>
+    <div class="row spread"><h2>Review photo pages</h2><span class="small muted">${done} confirmed · ${backs} set aside · ${todo} to check</span></div>
     ${!f.insurance && SES.autoOcr.running ? `<div class="notice info small">Reading the forms on this device to find names: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button></div>` : ''}
-    ${f.insurance ? `<div class="notice info small">Card backs have no student information, so they are set aside automatically and don't need checking. ${SES.autoOcr.running ? `Reading cards on this device to find the backs: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : SES.autoOcr.total ? 'Finished reading cards.' : ''} If a front was set aside by mistake, choose “Set aside” above and change it to Front.</div>` : ''}
-    <p class="small muted">Each page has a best guess. Fix the student or page type if needed, then confirm. Changing a box counts as confirming, and the box turns green and stays where it is. Typed Chapperone pages are skipped, but they tell the app whose signed pages come next. Correcting a page changes only that page. For signed forms, each card compares the date written on the form with the day Chapperone says it was turned in. “Read text” reads the photo on this device to find names and member IDs, and takes a few seconds per page.</p>
+    ${f.insurance ? `<div class="notice info small">Card backs have no student information, so they are set aside automatically and don't need checking. They still show next to the front so you can see both. ${SES.autoOcr.running ? `Reading cards on this device to find the backs: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : SES.autoOcr.total ? 'Finished reading cards.' : ''}</div>` : ''}
+    <p class="small muted">Each panel is one student's upload, with all of its pages side by side. Check the student and the page types, then confirm the whole panel. The panel turns green and stays where it is. If one page belongs to someone else or to a different form, open “This page only…” under that page. Click a page to enlarge it, or “View side by side” to see all of a student's pages large.</p>
     <div class="row" style="margin-bottom:12px">
       ${formIds.length > 1 ? `<select data-review="form">${formIds.map(id => `<option value="${id}" ${id === f.id ? 'selected' : ''}>${esc(t.forms.find(x => x.id === id)?.name)}</option>`).join('')}</select>` : `<strong>${esc(f.name)}</strong>`}
-      <select data-review="file"><option value="">All files</option>${files.map(fl => `<option value="${fl.id}" ${fl.id === SES.reviewFile ? 'selected' : ''}>${esc(fl.name)}</option>`).join('')}</select>
+      ${files.length > 1 ? `<select data-review="file"><option value="">All files</option>${files.map(fl => `<option value="${fl.id}" ${fl.id === SES.reviewFile ? 'selected' : ''}>${esc(fl.name)}</option>`).join('')}</select>` : ''}
       <select data-review="show"><option value="todo" ${SES.reviewShow === 'todo' ? 'selected' : ''}>Not confirmed yet</option><option value="backs" ${SES.reviewShow === 'backs' ? 'selected' : ''}>Set aside (card backs, ignored)</option><option value="all" ${SES.reviewShow === 'all' ? 'selected' : ''}>All pages</option></select>
-       <button data-act="hideReviewed">Hide reviewed</button>${!f.insurance ? `<button data-act="confirmDates">Confirm all where dates match</button>` : ''}<button data-act="confirmShown" ${items.some(i => !i.d.confirmed) ? '' : 'disabled'}>Confirm all shown</button>
+      <button data-act="hideReviewed">Hide reviewed</button>${!f.insurance ? `<button data-act="confirmDates">Confirm all where dates match</button>` : ''}<button data-act="confirmShown" ${visible.some(g => g.items.some(needs)) ? '' : 'disabled'}>Confirm all shown</button>
       <button data-act="ocrAll" ${SES.ocrBusy ? 'disabled' : ''}>${SES.ocrBusy ? 'Reading…' : 'Read text on shown pages'}</button>
       ${SES.ocrBusy ? '<button data-act="ocrStop">Stop</button>' : ''}
     </div>
-    ${items.length ? `<div class="cards">${cards}</div>` : '<p>All pages here are confirmed. 🎉</p>'}
+    ${visible.length ? `<div class="groups">${panels}</div>` : '<p>All pages here are confirmed. 🎉</p>'}
   </div>`;
+}
+function groupSigBoxes(t, ctx, f, sid, hashes) {
+  const ps = ctx.parents[sid] || [];
+  const fromRep = (ctx.rep[f.id]?.[sid]?.completed || []).map(c => c.name);
+  const ticked = {}; for (const h of hashes) for (const [k, v] of Object.entries(t.pages[h]?.sigs || {})) if (v) ticked[k] = true;
+  const keys = [...ps.map(p => ({ k: norm(p.name), l: p.name })), { k: 'parent 1', l: 'Parent/guardian 1' }, { k: 'parent 2', l: 'Parent/guardian 2' }];
+  const show = ps.length >= 2 ? keys.slice(0, ps.length) : ps.length === 1 ? [keys[0], { k: 'parent 2', l: 'Second parent/guardian' }] : keys.slice(-2);
+  return `<div class="small"><div class="muted">Signed by (need ${+f.required || 2}):</div>${fromRep.length ? `<div class="muted">On report: ${fromRep.map(esc).join(', ')}</div>` : ''}${show.map(x => `<label class="chk"><input type="checkbox" data-sig="${esc(x.k)}" data-gsig="${esc(hashes.join(','))}" ${ticked[x.k] ? 'checked' : ''}> ${esc(x.l)}</label>`).join('')}</div>`;
+}
+// Does this page's wording name a different form (for example a Release form uploaded to the Consent task)?
+function looksLikeForm(t, text, ownFid) {
+  const n = ' ' + norm(text) + ' '; if (n.trim().length < 20) return null;
+  const phrases = f => [f.name, ...(f.titles || [])].map(x => norm(String(x).replace(/\(.*?\)/g, ''))).filter(x => x.split(' ').length >= 3);
+  const hit = f => phrases(f).some(ph => n.includes(' ' + ph + ' '));
+  const own = t.forms.find(f => f.id === ownFid);
+  if (own && hit(own)) return null;
+  const others = t.forms.filter(f => f.id !== ownFid && hit(f));
+  return others.length === 1 ? others[0] : null;
 }
 function sigBoxes(t, ctx, f, sid, hash) {
   const sd = hash ? (t.pages[hash] || {}) : (sdGet(t, f.id, sid, false) || {});
@@ -1273,6 +1390,26 @@ function openCell(fid, sid) {
   <div class="df"><button value="cancel">Cancel</button><button class="primary" value="ok" data-cellsave="${fid}|${sid}">Save</button></div></form>`;
   dlg.showModal();
 }
+function confirmPages(t, hashes) {
+  for (const h of hashes) { const p = t.pages[h]; if (!p) continue; p.confirmed = true; const f = t.forms.find(y => y.id === p.formId); const fp = findPage(h); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); }
+}
+function movePage(t, h, fid) {
+  const p = t.pages[h] || (t.pages[h] = {}); const to = t.forms.find(x => x.id === fid); if (!to || p.formId === fid) return;
+  p.formId = fid; p.formSet = true; p.confirmed = false; p.kindSet = false;
+  p.kind = to.type === 'photo' && to.insurance ? 'front' : 'document';
+  save(); render(); toast('Moved to ' + to.name + '. Review it there.', 3500);
+}
+async function openZoomGroup(hashes) {
+  const items = hashes.map(findPage).filter(Boolean); if (!items.length) return;
+  const dlg = $('#dlg'); dlg.classList.add('wide');
+  dlg.innerHTML = `<form method="dialog"><div class="dh"><h2>${items.length} pages side by side</h2><button value="cancel" aria-label="Close">✕</button></div><div class="db"><div class="side">${items.map((x, i) => `<figure><div class="ph" id="zp${i}"><p class="muted">Loading…</p></div><figcaption class="small muted">page ${x.pg.num}${x.pg.caption ? ' · ' + esc(x.pg.caption) : ''}</figcaption></figure>`).join('')}</div></div><div class="df"><button value="cancel">Close</button></div></form>`;
+  dlg.addEventListener('close', () => dlg.classList.remove('wide'), { once: true });
+  dlg.showModal();
+  for (let i = 0; i < items.length; i++) {
+    try { const c = await renderLarge(items[i].fl, items[i].pg.num, 1100, 1500); const el = $('#zp' + i, dlg); if (el) el.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.85)}" alt="Page ${items[i].pg.num}">`; }
+    catch (e) { const el = $('#zp' + i, dlg); if (el) el.textContent = 'Could not show this page.'; }
+  }
+}
 async function openZoom(hash) {
   const f = findPage(hash); if (!f) return;
   const t = trip(); const d = t.pages[hash] || {};
@@ -1371,6 +1508,12 @@ document.addEventListener('click', async e => {
   if (d.tab) { SES.shown.clear(); S.tab = d.tab; save(); render(); window.scrollTo(0, 0); return; }
   if (d.cell) { const [fid, sid] = d.cell.split('|'); openCell(fid, sid); return; }
   if (d.zoom) { e.preventDefault(); openZoom(d.zoom); return; }
+  if (d.gzoom) { e.preventDefault(); openZoomGroup(d.gzoom.split(',')); return; }
+  if (d.gconfirm) { confirmPages(t, d.gconfirm.split(',')); save(); guessAll(true); render(); return; }
+  if (d.gunconfirm) { for (const h of d.gunconfirm.split(',')) { const p = t.pages[h]; if (p) { p.confirmed = false; p.kindSet = false; p.why = null; } } guessAll(true); render(); return; }
+  if (d.gswitch) { const hs = d.gswitch, sid = d.to; for (const h of hs.split(',')) { const p = t.pages[h]; if (p) { p.studentId = sid; p.confirmed = true; p.why = 'switched by you (date match)'; } } save(); render(); return; }
+  if (d.clearrep) { const f = t.forms.find(x => x.id === d.clearrep); if (f && confirm(`Remove the Chapperone report data loaded for “${f.name}”? Your page reviews, signature ticks and notes are kept. Upload the correct report for this form again afterward.`)) { delete t.reports[f.id]; save(); render(); toast('Report data cleared for ' + f.name); } return; }
+  if (d.move) { movePage(t, d.move, d.to); return; }
   if (d.confirm) { const p = t.pages[d.confirm]; /* only this page */ if (p) { p.confirmed = true; const f = t.forms.find(x => x.id === p.formId); const fp = findPage(d.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } guessAll(true); render(); return; }
   if (d.switch) { const [h, sid] = d.switch.split('|'); const p = t.pages[h]; if (p) { p.studentId = sid; p.confirmed = true; p.why = 'switched by you (date match)'; } save(); render(); return; }
   if (d.unconfirm) { const p = t.pages[d.unconfirm]; if (p) { p.confirmed = false; p.kindSet = false; p.why = null; } guessAll(true); render(); return; }
@@ -1403,9 +1546,9 @@ document.addEventListener('click', async e => {
     case 'renameTrip': t.name = $('#tripName').value.trim() || t.name; save(); render(); toast('Saved'); break;
     case 'deleteTrip': if (confirm(`Delete the trip “${t.name}” from this browser? Download a backup first if you might need it.`)) { S.trips = S.trips.filter(x => x.id !== t.id); S.active = S.trips[0]?.id || null; SES.files = []; save(); render(); } break;
     case 'addForm': t.forms.push({ id: rid(), name: 'New form', type: 'report', col: '', required: 2, insurance: false, titles: [] }); save(); render(); break;
-    case 'confirmDates': { const ctx = buildCtx(t); let n = 0; document.querySelectorAll('[data-confirm]').forEach(x => { const h = x.dataset.confirm; const p = t.pages[h]; const fp = findPage(h); const f = t.forms.find(y => y.id === p?.formId); if (!p || !fp || !f) return; const ci = compareInfo(t, ctx, f, fp.pg, p); if (ci.fit?.level === 'ok') { p.confirmed = true; n++; } }); save(); render(); toast(n + ' page' + (n === 1 ? '' : 's') + ' confirmed'); break; }
+    case 'confirmDates': { const ctx = buildCtx(t); let n = 0; document.querySelectorAll('[data-gconfirm]').forEach(x => { const hs = x.dataset.gconfirm.split(','); const ok = hs.some(h => { const p = t.pages[h]; const fp = findPage(h); const f = t.forms.find(y => y.id === p?.formId); return p && fp && f && compareInfo(t, ctx, f, fp.pg, p).fit?.level === 'ok'; }); if (ok) { confirmPages(t, hs); n++; } }); save(); render(); toast(n + ' student' + (n === 1 ? '' : 's') + ' confirmed'); break; }
     case 'hideReviewed': SES.shown.clear(); render(); window.scrollTo(0, 0); break;
-    case 'confirmShown': { document.querySelectorAll('[data-confirm]').forEach(x => { const p = t.pages[x.dataset.confirm]; if (p) { p.confirmed = true; const f = t.forms.find(y => y.id === p.formId); const fp = findPage(x.dataset.confirm); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); } }); save(); guessAll(true); render(); break; }
+    case 'confirmShown': { document.querySelectorAll('[data-gconfirm]').forEach(x => confirmPages(t, x.dataset.gconfirm.split(','))); save(); guessAll(true); render(); break; }
     case 'ocrAll': {
       const hashes = [...document.querySelectorAll('[data-ocr]')].map(x => x.dataset.ocr).filter(h => !t.pages[h]?.ocr);
       if (!hashes.length) { toast('Text already read on these pages'); break; }
@@ -1441,7 +1584,10 @@ document.addEventListener('change', async e => {
     return;
   }
   if (!t) return;
-  if (d.filefrm) { const fl = SES.files.find(x => x.id === d.filefrm); if (fl) { fl.formId = el.value; if (fl.formId) applyReport(t, fl); guessAll(); render(); } return; }
+  if (d.filefrm) { const fl = SES.files.find(x => x.id === d.filefrm); if (fl) { moveFile(t, fl, el.value); guessAll(); render(); } return; }
+  if (d.grp) { for (const h of d.grp.split(',')) { const p = t.pages[h] || (t.pages[h] = {}); p.studentId = el.value || null; p.confirmed = true; } save(); guessAll(true); render(); return; }
+  if (d.gsig) { const hs = d.gsig.split(','); for (const h of hs) { const p = t.pages[h]; if (!p) continue; p.sigs = p.sigs || {}; if (!el.checked) delete p.sigs[d.sig]; p.confirmed = true; } if (el.checked) { const p0 = t.pages[hs[0]]; if (p0) p0.sigs[d.sig] = true; } save(); render(); return; }
+  if (d.pg && d.f === 'formId') { movePage(t, d.pg, el.value); return; }
   if (d.pg) { const p = t.pages[d.pg] || (t.pages[d.pg] = {}); p[d.f] = el.value || null; if (d.f === 'kind') p.kindSet = true; p.confirmed = true; const f = t.forms.find(x => x.id === p.formId); const fp = findPage(d.pg); if (f?.insurance && p.studentId && p.kind === 'front' && fp) fillInsurance(t, f.id, p.studentId, fp.pg.text + '\n' + (p.ocr || '')); guessAll(true); render(); return; }
   if (d.sd) { const sd = sdGet(t, d.fid, d.sid, true); sd[d.sd] = el.value.trim(); save(); return; }
   if (d.pgsig) { const p = t.pages[d.pgsig]; if (p) { p.sigs = p.sigs || {}; p.sigs[d.sig] = el.checked; p.confirmed = true; } save(); render(); return; }
@@ -1458,6 +1604,7 @@ document.addEventListener('drop', e => { const z = e.target.closest?.('#drop'); 
 window.addEventListener('beforeunload', e => { if (SES.files.some(f => f.status === 'reading' || f.status === 'thumbs') || SES.ocrBusy) { e.preventDefault(); e.returnValue = ''; } });
 
 function applyTheme() { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; }
+S.trips.forEach(cleanTitles);
 applyTheme();
 if (!S.trips.find(t => t.id === S.active)) S.active = S.trips[0]?.id || null;
 render();
