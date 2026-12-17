@@ -111,6 +111,8 @@ td.cell .note{font-size:10px;vertical-align:super}
 .tile.aside{opacity:.7}
 .tile .meta{font-size:12px;color:var(--muted);word-break:break-word}
 .aside-note{font-size:12px;color:var(--muted);font-weight:600}
+.tile .belongs{color:var(--ink);font-weight:600}
+.tile .belongs select{font-weight:400}
 .hint{font-size:12.5px;background:var(--warnbg);color:var(--warn);padding:6px 8px;border-radius:6px}
 details.more summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:2px 0}
 details.more[open]{display:flex;flex-direction:column;gap:6px}
@@ -392,7 +394,7 @@ function status(t, ctx, f, sid) {
       if (good.length) return R('ok', good.length + ' page' + (good.length > 1 ? 's' : '') + ' confirmed');
       const todo = pg.filter(p => !p.confirmed && !['ignore', 'back', 'header'].includes(p.kind));
       if (todo.length) return R('warn', todo.length + ' page' + (todo.length > 1 ? 's' : '') + ' to confirm in Review');
-      if (pg.some(p => p.kind === 'back') && !pg.some(p => ['front', 'document'].includes(p.kind))) return R('warn', 'Only the back of the card was found; front needed');
+      if (pg.some(p => p.kind === 'back') && !pg.some(p => ['front', 'document'].includes(p.kind))) return R('warn', f.idDoc ? 'Only a page without the name was found; the photo page is needed' : 'Only the back of the card was found; front needed');
       if (rep?.status === 'turned_in') return R('warn', 'Turned in, but photos not reviewed yet');
       if (rep) return R('bad', 'Assigned, not turned in');
       return R('bad', loaded ? 'Nothing uploaded' : 'No photos loaded yet');
@@ -584,8 +586,30 @@ function matchText(ni, text, caption) {
   if (n.trim()) { const l = lastName(n); if (l) return { sid: l[0], why: 'last name "' + l[1] + '" on the page' }; }
   return null;
 }
+// Photo forms where one page carries the name (card front, passport photo page) and other pages can be set aside.
+const frontBack = f => f && f.type === 'photo' && (f.insurance || f.idDoc);
+// Passport machine-readable line ("P<USAMCLEOD<<GARRETT<JACOB<<<") -> "GARRETT MCLEOD", read on this device.
+function mrzNames(text) {
+  const out = [];
+  for (const m of String(text || '').toUpperCase().matchAll(/P[<KL«]([A-Z]{3})([A-Z<«]{4,})/g)) {
+    const body = m[2].replace(/«/g, '<');
+    const parts = body.split(/<<+/); const sur = (parts[0] || '').replace(/^<+|<+$/g, ''); const given = (parts[1] || '').split('<').filter(w => w.length > 1);
+    if (!sur || !given.length) continue;
+    out.push(given[0] + ' ' + sur.replace(/</g, ' '), given[0] + ' ' + sur.replace(/</g, ''), given.join(' ') + ' ' + sur.replace(/</g, ' '));
+  }
+  return out.join('\n');
+}
+const withMrz = text => { const n = mrzNames(text); return n ? text + '\n' + n : text; };
 function guessKind(f, text, caption, nameFound) {
-  if (f.type !== 'photo' || !f.insurance) return 'document';
+  if (!frontBack(f)) return 'document';
+  if (f.idDoc) { // passport / ID: the photo page has the name strip or the name; signature page and cover can be set aside
+    if (nameFound || /P[<KL«][A-Z]{3}[A-Z<«]{4,}/.test(String(text || '').toUpperCase())) return 'front';
+    const n = norm(text);
+    const sig = /signature of bearer|signature du titulaire|endorsements|if your passport expires|this passport is the property|important information/.test(n);
+    const data = /surname|given names?|nationality|date of birth|place of birth|passport no|date of issue|date of expiration|authority|united states of america passport|\bsex\b|apellidos|nombres|nom prenoms/.test(n);
+    if (sig && !data) return 'back'; // only clearly a signature page or cover; an open passport showing both stays for review
+    return 'front';
+  }
   const c = norm(caption);
   if (/\bback\b/.test(c)) return 'back';
   if (/\bfront\b/.test(c)) return 'front';
@@ -709,19 +733,19 @@ function guessAll(keep = false) {
           if (!d.formSet && d.formId !== fid) { d.formId = fid; } // it follows its file to the right form
         } else {
           let sid = null, why = '';
-          const strong = oneToOne ? matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap) : null;
+          const strong = oneToOne ? matchText(ni, withMrz(cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || '')), cap) : null;
           if (oneToOne && pg.seqIdx != null) {
             if (strong && /student name|parent name/.test(strong.why) && strong.sid !== order[pg.seqIdx]) { sid = strong.sid; why = strong.why; }
             else { sid = order[pg.seqIdx]; why = 'one page per family: page ' + (pg.seqIdx + 1) + ' of ' + order.length + ' matches turned-in student ' + (pg.seqIdx + 1); }
           }
           else if (anchor) { sid = anchor; why = 'follows the typed Chapperone page for this student'; }
           else {
-            const m = matchText(ni, cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || ''), cap);
+            const m = matchText(ni, withMrz(cap + '\n' + (pg.text || '') + '\n' + (d?.ocr || '')), cap);
             if (m) { sid = m.sid; why = m.why; const i = order.indexOf(sid); if (i >= 0) ptr = i; }
             else if (newGroup || !prev) { ptr = Math.min(ptr + 1, order.length - 1); sid = order[ptr] || null; why = sid ? 'guess: next student in report order' : ''; }
             else { sid = prev; why = 'guess: same upload as previous page'; }
           }
-          const cardText = (pg.text || '') + '\n' + (d?.ocr || '');
+          const cardText = withMrz((pg.text || '') + '\n' + (d?.ocr || ''));
           const kind = d?.kindSet ? d.kind : pg.blank ? 'ignore' : guessKind(f, cardText, cap, !!matchText(ni, cardText, '')); // only a name printed on the card means front
           t.pages[pg.hash] = { ...(d || {}), formId: fid, studentId: sid, why, kind, confirmed: false, file: fl.name, page: pg.num, caption: cap, legacy: pg.legacy };
           if (f.insurance && sid && kind === 'front' && norm(cardText).length > 25) fillInsurance(t, fid, sid, cardText);
@@ -1083,19 +1107,20 @@ function reviewHTML(t, ctx) {
   const total = mine.length, done = mine.filter(x => x.d.confirmed).length, backs = mine.filter(aside).length, todo = mine.filter(needs).length;
   const nm = id => t.roster.find(s => s.id === id)?.name || '';
   const opts = sid => `<option value="">— not a student / unknown —</option>` + [...t.roster].sort((a, b) => natSort(a.name, b.name)).map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
-  const kinds = (f.type === 'photo' && f.insurance ? [['front', 'Front of card'], ['back', 'Back of card'], ['other', 'Other / not a card']] : [['document', 'Signed form page'], ['other', 'Other']]).concat([['header', 'Typed Chapperone page (not needed)'], ['ignore', 'Ignore (blank, duplicate)']]);
+  const kinds = (f.type === 'photo' && f.idDoc ? [['front', 'Photo page (with name)'], ['back', 'Other page (set aside)'], ['other', 'Not a passport']] : f.type === 'photo' && f.insurance ? [['front', 'Front of card'], ['back', 'Back of card'], ['other', 'Other / not a card']] : [['document', 'Signed form page'], ['other', 'Other']]).concat([['header', 'Typed Chapperone page (not needed)'], ['ignore', 'Ignore (blank, duplicate)']]);
   const formOpts = cur => t.forms.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-  const tile = ({ fl, pg, d }) => {
+  const tile = ({ fl, pg, d }, n = 1) => {
     const other = looksLikeForm(t, (pg.text || '') + '\n' + (d.ocr || ''), f.id);
     return `<div class="tile ${d.confirmed ? 'confirmed' : ''} ${aside({ d }) ? 'aside' : ''}">
       <button class="thumb" data-zoom="${esc(pg.hash)}" aria-label="Enlarge page ${pg.num}">${pg.thumb ? `<img src="${pg.thumb}" alt="Page ${pg.num}">` : '…'}</button>
       <div class="meta">${esc(fl.name.replace(/\.pdf$/i, ''))} · page ${pg.num}${pg.caption ? '<br>' + esc(pg.caption) : ''}</div>
+      ${n > 1 ? `<label class="f belongs">This page belongs to<select data-pg="${esc(pg.hash)}" data-f="studentId">${opts(d.studentId || '')}</select></label>` : ''}
       <select data-pg="${esc(pg.hash)}" data-f="kind" aria-label="Page type">${kinds.map(([k, l]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      ${aside({ d }) ? `<div class="aside-note">${d.kind === 'back' ? 'Back of card: set aside' : d.kind === 'header' ? 'Typed Chapperone page: set aside' : 'Blank or duplicate: set aside'}</div>` : ''}
+      ${aside({ d }) ? `<div class="aside-note">${d.kind === 'back' ? (f.idDoc ? 'Page without the name: set aside' : 'Back of card: set aside') : d.kind === 'header' ? 'Typed Chapperone page: set aside' : 'Blank or duplicate: set aside'}</div>` : ''}
       ${other ? `<div class="hint">This page looks like the <b>${esc(other.name)}</b> form. <button class="link" data-move="${esc(pg.hash)}" data-to="${other.id}">Move it there</button></div>` : ''}
       ${d.formSet ? `<div class="aside-note">Moved here by you</div>` : ''}
-      <details class="more"><summary>This page only…</summary>
-        <label class="f">Student for this page<select data-pg="${esc(pg.hash)}" data-f="studentId">${opts(d.studentId || '')}</select></label>
+      <details class="more"><summary>${n > 1 ? 'More for this page…' : 'This page only…'}</summary>
+        ${n > 1 ? '' : `<label class="f">Student for this page<select data-pg="${esc(pg.hash)}" data-f="studentId">${opts(d.studentId || '')}</select></label>`}
         <label class="f">Belongs to form<select data-pg="${esc(pg.hash)}" data-f="formId">${formOpts(f.id)}</select></label>
         <button data-ocr="${esc(pg.hash)}">Read text</button>
       </details>
@@ -1108,7 +1133,7 @@ function reviewHTML(t, ctx) {
     const n = g.items.length;
     let extra = '';
     if (g.sid && f.insurance && g.items.some(it => it.d.kind === 'front')) { const sd = sdGet(t, f.id, g.sid, false) || {}; extra += `<label class="f">Insurance company<input data-sd="carrier" data-fid="${f.id}" data-sid="${g.sid}" value="${esc(sd.carrier || '')}"></label><label class="f">Member ID<input data-sd="memberId" data-fid="${f.id}" data-sid="${g.sid}" value="${esc(sd.memberId || '')}"></label>`; }
-    if (!f.insurance) {
+    if (f.type === 'signatures') { // date check is for signed forms only
       const rank = { ok: 0, close: 1, bad: 2, none: 3 };
       const cis = g.items.filter(it => it.d.kind !== 'header').map(it => compareInfo(t, ctx, f, it.pg, it.d));
       const ci = cis.sort((a, b) => rank[a.fit ? a.fit.level : 'none'] - rank[b.fit ? b.fit.level : 'none'])[0];
@@ -1123,7 +1148,7 @@ function reviewHTML(t, ctx) {
     }
     if (g.sid && f.type === 'signatures') extra += groupSigBoxes(t, ctx, f, g.sid, g.items.map(it => it.pg.hash));
     return `<div class="grp ${allDone ? 'confirmed' : ''}">
-      <div class="grp-pages">${g.items.map(tile).join('')}</div>
+      <div class="grp-pages">${g.items.map(it => tile(it, n)).join('')}</div>
       <div class="grp-side">
         ${allDone ? '<div class="done">✓ Reviewed</div>' : ''}
         <label class="f">Student${n > 1 ? ` (all ${n} pages)` : ''}<select data-grp="${esc(hs)}" aria-label="Student">${opts(g.sid)}</select></label>
@@ -1135,14 +1160,15 @@ function reviewHTML(t, ctx) {
   }).join('');
   return `<div class="panel">
     <div class="row spread"><h2>Review photo pages</h2><span class="small muted">${done} confirmed · ${backs} set aside · ${todo} to check</span></div>
-    ${!f.insurance && SES.autoOcr.running ? `<div class="notice info small">Reading the forms on this device to find names: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button></div>` : ''}
+    ${!frontBack(f) && SES.autoOcr.running ? `<div class="notice info small">Reading the forms on this device to find names: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button></div>` : ''}
+    ${f.idDoc ? `<div class="notice info small">The photo page carries the student's name, read from the name strip at the bottom. Pages without the name (signature page, cover) are set aside automatically and shown next to the photo page. ${SES.autoOcr.running ? `Reading passports on this device: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : ''}</div>` : ''}
     ${f.insurance ? `<div class="notice info small">Card backs have no student information, so they are set aside automatically and don't need checking. They still show next to the front so you can see both. ${SES.autoOcr.running ? `Reading cards on this device to find the backs: ${SES.autoOcr.done} of ${SES.autoOcr.total}… <button class="link" data-act="autoStop">Stop</button>` : SES.autoOcr.total ? 'Finished reading cards.' : ''}</div>` : ''}
-    <p class="small muted">Each panel is one student's upload, with all of its pages side by side. Check the student and the page types, then confirm the whole panel. The panel turns green and stays where it is. If one page belongs to someone else or to a different form, open “This page only…” under that page. Click a page to enlarge it, or “View side by side” to see all of a student's pages large.</p>
+    <p class="small muted">Each panel is one student's upload, with all of its pages side by side. Check the student and the page types, then confirm the whole panel. The panel turns green and stays where it is. If one page in a panel belongs to another student (for example a sibling's form uploaded together), change “This page belongs to” under that page: it moves into its own panel and nothing else changes. To move a page to a different form, use “More for this page…”. Click a page to enlarge it, or “View side by side” to see all of a student's pages large.</p>
     <div class="row" style="margin-bottom:12px">
       ${formIds.length > 1 ? `<select data-review="form">${formIds.map(id => `<option value="${id}" ${id === f.id ? 'selected' : ''}>${esc(t.forms.find(x => x.id === id)?.name)}</option>`).join('')}</select>` : `<strong>${esc(f.name)}</strong>`}
       ${files.length > 1 ? `<select data-review="file"><option value="">All files</option>${files.map(fl => `<option value="${fl.id}" ${fl.id === SES.reviewFile ? 'selected' : ''}>${esc(fl.name)}</option>`).join('')}</select>` : ''}
       <select data-review="show"><option value="todo" ${SES.reviewShow === 'todo' ? 'selected' : ''}>Not confirmed yet</option><option value="backs" ${SES.reviewShow === 'backs' ? 'selected' : ''}>Set aside (card backs, ignored)</option><option value="all" ${SES.reviewShow === 'all' ? 'selected' : ''}>All pages</option></select>
-      <button data-act="hideReviewed">Hide reviewed</button>${!f.insurance ? `<button data-act="confirmDates">Confirm all where dates match</button>` : ''}<button data-act="confirmShown" ${visible.some(g => g.items.some(needs)) ? '' : 'disabled'}>Confirm all shown</button>
+      <button data-act="hideReviewed">Hide reviewed</button>${f.type === 'signatures' ? `<button data-act="confirmDates">Confirm all where dates match</button>` : ''}<button data-act="confirmShown" ${visible.some(g => g.items.some(needs)) ? '' : 'disabled'}>Confirm all shown</button>
       <button data-act="ocrAll" ${SES.ocrBusy ? 'disabled' : ''}>${SES.ocrBusy ? 'Reading…' : 'Read text on shown pages'}</button>
       ${SES.ocrBusy ? '<button data-act="ocrStop">Stop</button>' : ''}
     </div>
@@ -1236,10 +1262,10 @@ function setupHTML(t, ctx) {
       <td><input type="text" data-form="${f.id}" data-k="name" value="${esc(f.name)}">${(f.titles || []).length ? `<div class="small muted">Report: ${f.titles.map(esc).join('; ')} <button class="link" data-cleartitles="${f.id}">clear</button></div>` : ''}</td>
       <td><select data-form="${f.id}" data-k="type">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input type="text" data-form="${f.id}" data-k="col" value="${esc(f.col || '')}" style="width:60px" maxlength="3"></td>
-      <td class="small">${f.type === 'signatures' ? `<label class="chk">Need <input type="number" min="1" max="4" data-form="${f.id}" data-k="required" value="${+f.required || 2}" style="width:56px"> signatures</label>` : ''}${f.type === 'photo' ? `<label class="chk"><input type="checkbox" data-form="${f.id}" data-k="insurance" ${f.insurance ? 'checked' : ''}> Insurance card (front required, record member ID)</label>` : ''}</td>
+      <td class="small">${f.type === 'signatures' ? `<label class="chk">Need <input type="number" min="1" max="4" data-form="${f.id}" data-k="required" value="${+f.required || 2}" style="width:56px"> signatures</label>` : ''}${f.type === 'photo' ? `<label class="chk"><input type="checkbox" data-form="${f.id}" data-k="idDoc" ${f.idDoc ? 'checked' : ''}> Passport / ID (photo page with name required)</label><br>` : ''}${f.type === 'photo' ? `<label class="chk"><input type="checkbox" data-form="${f.id}" data-k="insurance" ${f.insurance ? 'checked' : ''}> Insurance card (front required, record member ID)</label>` : ''}</td>
       <td class="row" style="flex-wrap:nowrap"><button data-formmove="${f.id}|-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button data-formmove="${f.id}|1" ${i < t.forms.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="danger" data-formdel="${f.id}" aria-label="Delete form">✕</button></td></tr>`).join('')}
     </tbody></table></div>
-    <div class="row" style="margin-top:8px"><button data-act="addForm">+ Add form</button></div>
+    <div class="row" style="margin-top:8px"><button data-act="addForm">+ Add form</button>${t.forms.some(f => f.idDoc) ? '' : '<button data-act="addPassport">+ Add passport form</button>'}</div>
     <h3>How each rule decides “complete”</h3>
     <ul class="small muted">
       <li><b>Turned in on the report</b>: the student is listed under “Turned In” (good for acknowledgements and online forms).</li>
@@ -1545,6 +1571,7 @@ document.addEventListener('click', async e => {
     case 'unmAll': { document.querySelectorAll('select[data-unm]').forEach(s => { if (s.value) applyUnmatched(t, s.dataset.unm, s.value); }); save(); guessAll(); render(); break; }
     case 'renameTrip': t.name = $('#tripName').value.trim() || t.name; save(); render(); toast('Saved'); break;
     case 'deleteTrip': if (confirm(`Delete the trip “${t.name}” from this browser? Download a backup first if you might need it.`)) { S.trips = S.trips.filter(x => x.id !== t.id); S.active = S.trips[0]?.id || null; SES.files = []; save(); render(); } break;
+    case 'addPassport': t.forms.push({ id: rid(), name: 'Passport', type: 'photo', col: '', required: 2, insurance: false, idDoc: true, titles: [] }); save(); guessAll(); render(); toast('Passport form added. Set its sheet column if you use one.'); break;
     case 'addForm': t.forms.push({ id: rid(), name: 'New form', type: 'report', col: '', required: 2, insurance: false, titles: [] }); save(); render(); break;
     case 'confirmDates': { const ctx = buildCtx(t); let n = 0; document.querySelectorAll('[data-gconfirm]').forEach(x => { const hs = x.dataset.gconfirm.split(','); const ok = hs.some(h => { const p = t.pages[h]; const fp = findPage(h); const f = t.forms.find(y => y.id === p?.formId); return p && fp && f && compareInfo(t, ctx, f, fp.pg, p).fit?.level === 'ok'; }); if (ok) { confirmPages(t, hs); n++; } }); save(); render(); toast(n + ' student' + (n === 1 ? '' : 's') + ' confirmed'); break; }
     case 'hideReviewed': SES.shown.clear(); render(); window.scrollTo(0, 0); break;
@@ -1594,7 +1621,7 @@ document.addEventListener('change', async e => {
   if (d.sig && !el.closest('dialog')) { const sd = sdGet(t, d.fid, d.sid, true); sd.sigs = sd.sigs || {}; sd.sigs[d.sig] = el.checked; save(); render(); return; }
   if (d.review) { SES.shown.clear(); if (d.review === 'form') { SES.reviewForm = el.value; SES.reviewFile = ''; } if (d.review === 'file') SES.reviewFile = el.value; if (d.review === 'show') SES.reviewShow = el.value; render(); return; }
   if (d.miss) { if (d.miss === 'form') SES.missForm = el.value; else SES.missReview = el.checked; render(); return; }
-  if (d.form) { const f = t.forms.find(x => x.id === d.form); if (!f) return; const k = d.k; f[k] = el.type === 'checkbox' ? el.checked : k === 'required' ? Math.max(1, +el.value || 2) : k === 'col' ? el.value.trim().toUpperCase() : el.value; save(); if (k === 'type' || k === 'insurance') render(); return; }
+  if (d.form) { const f = t.forms.find(x => x.id === d.form); if (!f) return; const k = d.k; f[k] = el.type === 'checkbox' ? el.checked : k === 'required' ? Math.max(1, +el.value || 2) : k === 'col' ? el.value.trim().toUpperCase() : el.value; save(); if (k === 'type' || k === 'insurance' || k === 'idDoc') { if (k === 'idDoc' && el.checked) f.insurance = false; if (k === 'insurance' && el.checked) f.idDoc = false; save(); guessAll(); render(); } return; }
   if (d.sheet) { t.sheet[d.sheet] = el.type === 'number' ? +el.value : el.value.trim(); save(); const so = $('#scriptOut'); if (so) so.value = genScript(t, buildCtx(t)); return; }
 });
 // drag & drop
